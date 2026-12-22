@@ -43,8 +43,11 @@
     "dotenv": "^16.5.0",
     "drizzle-orm": "^0.40.0",
     "ical-generator": "^11.1.1",
+    "imapflow": "^2.15.1",
     "jspdf": "^3.0.3",
     "jspdf-autotable": "^5.0.2",
+    "mailparser": "^3.15.8",
+    "nodemailer": "^11.1.0",
     "pg": "^8.12.0",
     "sharp": "^0.34.5",
     "typescript": "^5.9.3"

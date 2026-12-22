@@ -19,6 +19,7 @@ export const routeRules: RouteRule[] = [
     { path: "/meetings/calendar", auth: true, permissions: [Permission.exist, Permission.calendar] },
     { path: "/users", auth: true, permissions: [Permission.exist, Permission.users] },
     { path: "/messages/chat", auth: true, permissions: [Permission.exist, Permission.message] },
+    { path: "/email", auth: true, permissions: [Permission.exist] },
 
     { path: "/api/meetings", auth: true, permissions: [Permission.exist, Permission.calendar_moderate], methods: ["PUT", "DELETE"] },
     { path: "/api/users/joincodes", auth: true, permissions: [Permission.exist, Permission.users_modify], methods: ["PUT", "DELETE"] },
