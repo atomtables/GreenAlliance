@@ -14,12 +14,14 @@ export const uploadSubdirs = {
     attachments: "attachments",
     profilePictures: "profile-pictures",
     files: "files",
+    scouting: "scouting",
 } as const;
 
 export const uploadPaths = {
     attachments: path.join(uploadRoot, uploadSubdirs.attachments),
     profilePictures: path.join(uploadRoot, uploadSubdirs.profilePictures),
     files: path.join(uploadRoot, uploadSubdirs.files),
+    scouting: path.join(uploadRoot, uploadSubdirs.scouting),
 } as const;
 
 export const ensureUploadDirectories = () => {

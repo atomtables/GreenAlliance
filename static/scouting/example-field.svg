@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" role="img" aria-labelledby="title">
+  <title id="title">Example robotics competition field</title>
+  <rect width="1000" height="500" fill="#276749"/>
+  <rect x="18" y="18" width="964" height="464" rx="12" fill="none" stroke="#f0fdf4" stroke-width="6"/>
+  <rect x="18" y="18" width="84" height="464" fill="#b91c1c" opacity=".85"/>
+  <rect x="898" y="18" width="84" height="464" fill="#1d4ed8" opacity=".85"/>
+  <path d="M102 18v464M898 18v464M500 18v464" stroke="#d1fae5" stroke-width="4" stroke-dasharray="12 10"/>
+  <path d="M300 18v464M700 18v464" stroke="#d1fae5" stroke-width="2" opacity=".7"/>
+  <circle cx="500" cy="250" r="75" fill="#d6a94f" stroke="#fef3c7" stroke-width="8"/>
+  <rect x="400" y="90" width="64" height="64" rx="10" fill="#a7f3d0" stroke="#064e3b" stroke-width="6"/>
+  <rect x="536" y="346" width="64" height="64" rx="10" fill="#a7f3d0" stroke="#064e3b" stroke-width="6"/>
+  <path d="M164 150h70v70h-70zM766 280h70v70h-70z" fill="#d1d5db" stroke="#374151" stroke-width="6"/>
+  <text x="58" y="270" fill="white" font-family="sans-serif" font-size="24" font-weight="bold" text-anchor="middle" transform="rotate(-90 58 270)">RED ALLIANCE</text>
+  <text x="940" y="270" fill="white" font-family="sans-serif" font-size="24" font-weight="bold" text-anchor="middle" transform="rotate(90 940 270)">BLUE ALLIANCE</text>
+</svg>

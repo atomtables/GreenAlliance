@@ -1,0 +1,72 @@
+import { Permission, Role } from "$lib/types/types";
+import type { ScoutingQuestion } from "$lib/server/db/schema/scouting";
+
+type ScoutingUser = {
+    id: string;
+    role: Role;
+    permissions: Permission[];
+} | null;
+
+export function requireScoutingPermission(user: ScoutingUser, permissions: Permission[]): Response | null {
+    if (!user) return Response.json({ error: "Authentication required" }, { status: 401 });
+    if (user.role === Role.administrator || user.permissions.includes(Permission.scouting_moderate)) return null;
+    if (permissions.some((permission) => user.permissions.includes(permission))) return null;
+    return Response.json({ error: "Insufficient scouting permissions" }, { status: 403 });
+}
+
+export function canModerateScouting(user: ScoutingUser): boolean {
+    return Boolean(user && (
+        user.role === Role.administrator ||
+        user.permissions.includes(Permission.scouting_moderate)
+    ));
+}
+
+export async function fetchTba<T>(path: string): Promise<T> {
+    const key = process.env.TBA_AUTH_KEY;
+    if (!key) throw new Error("The TBA_AUTH_KEY environment variable is not configured");
+
+    const response = await fetch(`https://www.thebluealliance.com/api/v3${path}`, {
+        headers: { "X-TBA-Auth-Key": key },
+        signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) throw new Error(`TheBlueAlliance request failed (${response.status})`);
+    return response.json() as Promise<T>;
+}
+
+export function tbaError(error: unknown): Response {
+    const message = error instanceof Error ? error.message : "TheBlueAlliance request failed";
+    return Response.json({ error: message }, { status: message.includes("TBA_AUTH_KEY") ? 503 : 502 });
+}
+
+export function scoutingId(value: unknown): value is string {
+    return typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value);
+}
+
+export function validEventKey(value: unknown): value is string {
+    return typeof value === "string" && /^\d{4}[a-z0-9_-]+$/i.test(value);
+}
+
+export function validTeamNumber(value: unknown): value is string {
+    return typeof value === "string" && /^\d{1,6}$/.test(value);
+}
+
+export function validScoutingQuestions(value: unknown): value is ScoutingQuestion[] {
+    if (!Array.isArray(value) || value.length > 40) return false;
+    const ids = new Set<string>();
+    const questionTypes = ["short", "long", "choice", "dropdown", "image"];
+    for (const entry of value) {
+        if (typeof entry !== "object" || entry === null) return false;
+        const question = entry as Record<string, unknown>;
+        if (typeof question.id !== "string" || !scoutingId(question.id) ||
+            ids.has(question.id) || typeof question.label !== "string" || !question.label.trim() ||
+            question.label.length > 200 || typeof question.type !== "string" ||
+            !questionTypes.includes(question.type) ||
+            (question.required !== undefined && typeof question.required !== "boolean")) return false;
+        if (["choice", "dropdown"].includes(question.type) &&
+            (!Array.isArray(question.options) || question.options.length < 1 ||
+                question.options.length > 30 || question.options.some((option: unknown) =>
+                    typeof option !== "string" || !option.trim() || option.length > 200))) return false;
+        ids.add(question.id);
+    }
+    return true;
+}
