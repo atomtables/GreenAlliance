@@ -60,6 +60,10 @@ export enum Permission {
     users_moderate, // see all activity performed by users
     attachment_view,
     attachment_upload,
+    scouting, // view scouting data
+    scouting_perform, // submit scouting data and notes
+    scouting_manage, // create forms and export scouting data
+    scouting_moderate, // inspect and moderate all scouting data
 }
 
 export type User = {
