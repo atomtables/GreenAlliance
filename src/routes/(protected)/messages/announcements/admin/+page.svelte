@@ -4,8 +4,8 @@
     import Toast from "$lib/components/Toast.svelte";
 
     let { data } = $props();
-    let announcements = $state(data.adminData.announcements);
-    let channels = $state(data.adminData.channels);
+    let announcements = $state<any[]>([]);
+    let channels = $state<any[]>([]);
     let search = $state("");
     let showDeleted = $state(false);
 
@@ -28,6 +28,11 @@
         announcements = result.announcements;
         channels = result.channels;
     };
+
+    $effect(() => {
+        announcements = data.adminData.announcements;
+        channels = data.adminData.channels;
+    });
 </script>
 
 <div class="w-full h-full p-5 lg:p-10">

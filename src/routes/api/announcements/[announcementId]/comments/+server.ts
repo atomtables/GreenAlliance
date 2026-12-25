@@ -28,7 +28,7 @@ async function verifyAnnouncement(messageId: string, user: NonNullable<App.Local
 }
 
 export const GET: RequestHandler = async ({ locals, params }) => {
-    if (!RequiresPermissions(locals, [Permission.ANNOUNCEMENTS]) || !locals.user) {
+    if (!RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS]) || !locals.user) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });
     }
     const announcement = await verifyAnnouncement(params.announcementId ?? "", locals.user);
@@ -63,7 +63,7 @@ export const GET: RequestHandler = async ({ locals, params }) => {
 };
 
 export const POST: RequestHandler = async ({ locals, params, request }) => {
-    if (!RequiresPermissions(locals, [Permission.ANNOUNCEMENTS, Permission.announcement_reply]) || !locals.user) {
+    if (!RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS, Permission.announcement_reply]) || !locals.user) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });
     }
     const announcement = await verifyAnnouncement(params.announcementId ?? "", locals.user);
@@ -116,7 +116,7 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 };
 
 export const PATCH: RequestHandler = async ({ locals, params, request }) => {
-    if (!RequiresPermissions(locals, [Permission.ANNOUNCEMENTS, Permission.announcement_reply]) || !locals.user) {
+    if (!RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS, Permission.announcement_reply]) || !locals.user) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });
     }
     const announcement = await verifyAnnouncement(params.announcementId ?? "", locals.user);
@@ -154,7 +154,7 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 };
 
 export const DELETE: RequestHandler = async ({ locals, params, request }) => {
-    if (!RequiresPermissions(locals, [Permission.ANNOUNCEMENTS, Permission.announcement_reply]) || !locals.user) {
+    if (!RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS, Permission.announcement_reply]) || !locals.user) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });
     }
     const announcement = await verifyAnnouncement(params.announcementId ?? "", locals.user);
@@ -177,7 +177,7 @@ export const DELETE: RequestHandler = async ({ locals, params, request }) => {
 };
 
 export const PUT: RequestHandler = async ({ locals, params, request }) => {
-    if (!RequiresPermissions(locals, [Permission.ANNOUNCEMENTS, Permission.announcement_react]) || !locals.user) {
+    if (!RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS, Permission.announcement_react]) || !locals.user) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });
     }
     const announcement = await verifyAnnouncement(params.announcementId ?? "", locals.user);

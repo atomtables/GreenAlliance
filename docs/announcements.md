@@ -9,7 +9,7 @@ Announcements remain in the Communications navigation and reuse chats, messages,
 | `ANNOUNCEMENTS` | Required to visit the announcements page and read channels, announcements, and comments. |
 | `ANNOUNCEMENTS_CREATE` | Required with `ANNOUNCEMENTS` to publish announcements; permits editing and deleting the user's own announcements. |
 | `ANNOUNCEMENTS_MODERATE` | Required with `ANNOUNCEMENTS` to create channels and edit or delete any announcement. Moderator edits retain the original author and record the editor's identity. Also grants access to the announcement admin view. |
-| `announcement_reply` | Required to post, edit, or delete one's own comments. Comments are enabled by default and can be disabled per announcement by its author or a moderator. |
+| `announcement_reply` | Required to post, edit, or delete one's own comments. Comments are enabled by default and can be disabled per announcement by its author or a moderator; disabling comments prevents new comments while existing comments remain readable. |
 | `announcement_react` | Required to add or remove reactions on announcements and comments. There are no per-announcement reaction restrictions. |
 | `attachment_upload` | Required to upload attachments; announcement and comment endpoints also verify that attached files belong to the current user. |
 

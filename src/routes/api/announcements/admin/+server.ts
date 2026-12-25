@@ -6,7 +6,7 @@ import type { RequestHandler } from "@sveltejs/kit";
 import { inArray, eq } from "drizzle-orm";
 
 export const GET: RequestHandler = async ({ locals }) => {
-    if (!RequiresPermissions(locals, [Permission.ANNOUNCEMENTS, Permission.ANNOUNCEMENTS_MODERATE])) {
+    if (!RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS, Permission.ANNOUNCEMENTS_MODERATE])) {
         return new Response("Not Found", { status: 404 });
     }
 

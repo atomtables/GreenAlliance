@@ -2,9 +2,9 @@ import { expect, test } from "@playwright/test";
 import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { announcementChannels, announcementMetadata, chats, messages, messagesReactions } from "../../src/lib/server/db/schema";
+import { announcementChannels, announcementMetadata, chats, messages, messagesReactions, users } from "../../src/lib/server/db/schema";
 import { Permission } from "../../src/lib/types/types";
-import { signin as signinPage, getUserPermissions, setAllUserPermissions } from "./util";
+import { signin as signinPage, setAllUserPermissions } from "./util";
 import { signin as signinRequest } from "../server/util";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -25,7 +25,9 @@ const channelName = `Announcement toggle ${Date.now()}`;
 
 test.describe("Announcement comments toggle UI (isolated)", () => {
     test.beforeAll(async ({ request }) => {
-        originalPermissions = await getUserPermissions(process.env.MOD_USER!);
+        const [moderator] = await db.select({ permissions: users.permissions })
+            .from(users).where(eq(users.username, process.env.MOD_USER!));
+        originalPermissions = [...(moderator?.permissions ?? [])];
         await setAllUserPermissions(process.env.MOD_USER!, permissions);
         await signinRequest(request, process.env.MOD_USER, process.env.MOD_PASS);
         const channelResponse = await request.post("/api/announcements/channels", {

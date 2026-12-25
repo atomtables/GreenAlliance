@@ -10,7 +10,7 @@ import { and, eq, inArray } from "drizzle-orm";
 const MAX_ANNOUNCEMENT_LENGTH = 10000;
 
 export const GET: RequestHandler = async ({ locals }) => {
-    if (!RequiresPermissions(locals, [Permission.ANNOUNCEMENTS]) || !locals.user) {
+    if (!RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS]) || !locals.user) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });
     }
 
@@ -66,7 +66,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 };
 
 export const POST: RequestHandler = async ({ locals, request }) => {
-    if (!RequiresPermissions(locals, [Permission.ANNOUNCEMENTS, Permission.ANNOUNCEMENTS_CREATE]) || !locals.user) {
+    if (!RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS, Permission.ANNOUNCEMENTS_CREATE]) || !locals.user) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });
     }
 

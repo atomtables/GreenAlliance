@@ -48,11 +48,11 @@
     let targetSubteams = $state("");
     let targetRoles = $state("");
 
-    const canCreate = data.user.permissions.includes(Permission.ANNOUNCEMENTS_CREATE);
-    const canModerate = data.user.permissions.includes(Permission.ANNOUNCEMENTS_MODERATE);
-    const canReact = data.user.permissions.includes(Permission.announcement_react);
-    const canReply = data.user.permissions.includes(Permission.announcement_reply);
-    const canUpload = data.user.permissions.includes(Permission.attachment_upload);
+    const canCreate = $derived(data.user.permissions.includes(Permission.ANNOUNCEMENTS_CREATE));
+    const canModerate = $derived(data.user.permissions.includes(Permission.ANNOUNCEMENTS_MODERATE));
+    const canReact = $derived(data.user.permissions.includes(Permission.announcement_react));
+    const canReply = $derived(data.user.permissions.includes(Permission.announcement_reply));
+    const canUpload = $derived(data.user.permissions.includes(Permission.attachment_upload));
     const emojis = ["👍", "👎", "❤️", "❗", "❓", "🔥", "💀", "🙂"];
     const visibleAnnouncements = $derived(
         announcements.filter((announcement) => !selectedChannel || announcement.channelId === selectedChannel)
@@ -333,12 +333,11 @@
                                         <IconButton transparent onclick={() => void removeReaction(announcement)} title="Remove reaction">close</IconButton>
                                     {/if}
                                 {/if}
-                                {#if announcement.commentsEnabled}
-                                    <Button transparent onclick={() => void toggleCommentsList(announcement)}>
-                                        {expandedComments[announcement.id] ? "Hide comments" : "Comments"}
-                                    </Button>
-                                {:else}
-                                    <span class="text-sm text-gray-300">Comments are off</span>
+                                <Button transparent onclick={() => void toggleCommentsList(announcement)}>
+                                    {expandedComments[announcement.id] ? "Hide comments" : announcement.commentsEnabled ? "Comments" : "View comments"}
+                                </Button>
+                                {#if !announcement.commentsEnabled}
+                                    <span class="text-sm text-gray-300">New comments are off</span>
                                 {/if}
                                 {#if canEdit(announcement)}
                                     <Button transparent onclick={() => void toggleComments(announcement)}>
@@ -359,11 +358,13 @@
                                             {/if}
                                         </div>
                                     {/each}
-                                    {#if canReply}
+                                    {#if canReply && announcement.commentsEnabled}
                                         <div class="flex items-center gap-2">
                                             <Input name="Comment" bind:value={commentDrafts[announcement.id]} />
                                             <Button disabled={!commentDrafts[announcement.id]?.trim()} onclick={() => void postComment(announcement)}>Comment</Button>
                                         </div>
+                                    {:else if !announcement.commentsEnabled}
+                                        <div class="text-sm text-gray-300">Comments are read-only.</div>
                                     {/if}
                                 </div>
                             {/if}

@@ -9,7 +9,7 @@ const parseList = (value: FormDataEntryValue | null) =>
     value?.toString().split(",").map((item) => item.trim()).filter(Boolean) ?? [];
 
 export const GET: RequestHandler = async ({ locals }) => {
-    if (!RequiresPermissions(locals, [Permission.ANNOUNCEMENTS])) {
+    if (!RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS])) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });
     }
     if (!locals.user) return new Response(null, { status: 401 });
@@ -30,7 +30,7 @@ export const GET: RequestHandler = async ({ locals }) => {
 };
 
 export const POST: RequestHandler = async ({ locals, request }) => {
-    if (!RequiresPermissions(locals, [Permission.ANNOUNCEMENTS, Permission.ANNOUNCEMENTS_MODERATE]) || !locals.user) {
+    if (!RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS, Permission.ANNOUNCEMENTS_MODERATE]) || !locals.user) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });
     }
 

@@ -2,7 +2,8 @@ import { error } from "@sveltejs/kit";
 import { Permission } from "$lib/types/types";
 
 export const load = async ({ locals, fetch }) => {
-    if (!locals.user?.permissions.includes(Permission.ANNOUNCEMENTS)
+    if (!locals.user?.permissions.includes(Permission.exist)
+        || !locals.user.permissions.includes(Permission.ANNOUNCEMENTS)
         || !locals.user.permissions.includes(Permission.ANNOUNCEMENTS_MODERATE)) {
         error(404, "Not Found");
     }
