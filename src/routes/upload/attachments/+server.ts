@@ -14,7 +14,7 @@ import {
 import fs from "node:fs/promises";
 
 export const POST: RequestHandler = async ({ request, locals }) => {
-    const canUploadInMessaging = RequiresPermissions(locals, [Permission.message, Permission.attachment_upload]);
+    const canUploadInMessaging = RequiresPermissions(locals, [Permission.exist, Permission.message, Permission.attachment_upload]);
     const canUploadInAnnouncements = RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS, Permission.attachment_upload]);
     if (!canUploadInMessaging && !canUploadInAnnouncements) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });

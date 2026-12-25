@@ -54,7 +54,7 @@ export const GET: RequestHandler = async ({ locals, params }) => {
             author: comment.author,
             authorName: names.get(comment.author) ?? "Unknown user",
             content: comment.content,
-            attachments: comment.attachments,
+            attachments: RequiresPermissions(locals, [Permission.attachment_view]) ? comment.attachments : [],
             edited: comment.edited,
             reactions: Object.fromEntries((comment.reactions ?? []).map((reaction) => [reaction.userId, reaction.emoji])),
         })),

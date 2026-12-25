@@ -89,6 +89,23 @@
                             {#if announcement.attachments.length > 0}
                                 <div class="mt-2 text-sm text-gray-300">Attachments: {announcement.attachments.length}</div>
                             {/if}
+                            <div class="mt-3">
+                                <strong>Comments ({announcement.comments.length})</strong>
+                                {#each announcement.comments as comment (comment.id)}
+                                    <div class="bg-gray-600 p-3 mt-2">
+                                        <div class="text-sm">
+                                            <strong>{comment.author.firstName} {comment.author.lastName}</strong>
+                                            <span class="text-gray-300"> ({comment.author.username})</span>
+                                            {#if comment.deleted}<span class="text-red-300"> · Deleted (retained)</span>{/if}
+                                            {#if comment.edited}<span class="text-gray-300"> · Edited</span>{/if}
+                                        </div>
+                                        <p class="whitespace-pre-wrap break-words mt-1">{comment.content}</p>
+                                        {#if comment.attachments.length > 0}
+                                            <div class="text-xs text-gray-300 mt-1">Attachments: {comment.attachments.length}</div>
+                                        {/if}
+                                    </div>
+                                {/each}
+                            </div>
                             {#if announcement.editHistory.length > 0}
                                 <div class="mt-3">
                                     <strong class="text-green-300">Edit history ({announcement.editHistory.length})</strong>

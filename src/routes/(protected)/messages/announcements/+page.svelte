@@ -53,6 +53,7 @@
     const canReact = $derived(data.user.permissions.includes(Permission.announcement_react));
     const canReply = $derived(data.user.permissions.includes(Permission.announcement_reply));
     const canUpload = $derived(data.user.permissions.includes(Permission.attachment_upload));
+    const canViewAttachments = $derived(data.user.permissions.includes(Permission.attachment_view));
     const emojis = ["👍", "👎", "❤️", "❗", "❓", "🔥", "💀", "🙂"];
     const visibleAnnouncements = $derived(
         announcements.filter((announcement) => !selectedChannel || announcement.channelId === selectedChannel)
@@ -315,7 +316,7 @@
                                 {/if}
                             </div>
                             <p class="whitespace-pre-wrap break-words">{announcement.content}</p>
-                            {#if announcement.attachments.length > 0}
+                            {#if announcement.attachments.length > 0 && canViewAttachments}
                                 <div class="flex flex-col gap-1">
                                     {#each announcement.attachments as attachment}
                                         <a class="text-green-300 underline" href={attachment} target="_blank" rel="noreferrer">View attachment</a>
@@ -351,7 +352,7 @@
                                         <div class="bg-gray-600 p-3">
                                             <div class="font-bold text-sm">{comment.authorName}{comment.edited ? " · Edited" : ""}</div>
                                             <p class="whitespace-pre-wrap break-words">{comment.content}</p>
-                                            {#if comment.attachments.length > 0}
+                                            {#if comment.attachments.length > 0 && canViewAttachments}
                                                 {#each comment.attachments as attachment}
                                                     <a class="text-green-300 underline text-sm" href={attachment} target="_blank" rel="noreferrer">View attachment</a>
                                                 {/each}

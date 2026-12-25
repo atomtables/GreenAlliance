@@ -1,8 +1,18 @@
 import type { RequestHandler } from "@sveltejs/kit";
 import { db } from "$lib/server/db";
-import { profilePictureTokens } from "$lib/server/db/schema";
-import { eq } from "drizzle-orm";
-import { resolveSafePath, uploadPublicAccess, uploadRoot, uploadSubdirs } from "$lib/server/upload";
+import {
+    announcementChannels,
+    announcementMetadata,
+    attachments,
+    chatParticipants,
+    messages,
+    profilePictureTokens,
+} from "$lib/server/db/schema";
+import { RequiresPermissions } from "$lib/functions/requirePermissions";
+import { canViewAnnouncementChannel } from "$lib/server/announcements";
+import { Permission } from "$lib/types/types";
+import { and, eq } from "drizzle-orm";
+import { buildFileUrl, resolveSafePath, uploadPublicAccess, uploadRoot, uploadSubdirs } from "$lib/server/upload";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -61,6 +71,69 @@ export const GET: RequestHandler = async ({ params, locals }) => {
             return new Response(JSON.stringify({ error: "File not found" }), { status: 404 });
         }
         relativePath = record.filePath;
+    } else if (decodedSegments[0] === uploadSubdirs.attachments) {
+        if (!locals.user || !RequiresPermissions(locals, [Permission.exist, Permission.attachment_view])) {
+            return new Response(JSON.stringify({ error: "Access denied" }), { status: 403 });
+        }
+        const record = await db.query.attachments.findFirst({
+            where: eq(attachments.url, buildFileUrl(relativePath)),
+        });
+        if (!record) return new Response(JSON.stringify({ error: "File not found" }), { status: 404 });
+        if (!record.messageId) {
+            if (record.author !== locals.user.id) {
+                return new Response(JSON.stringify({ error: "File not found" }), { status: 404 });
+            }
+        } else {
+            const message = await db.query.messages.findFirst({
+                where: eq(messages.id, record.messageId),
+            });
+            if (!message || message.deleted) {
+                return new Response(JSON.stringify({ error: "File not found" }), { status: 404 });
+            }
+
+            let announcementId = message.id;
+            if (message.replyToMessageId) {
+                announcementId = message.replyToMessageId;
+                const parent = await db.query.messages.findFirst({
+                    where: eq(messages.id, announcementId),
+                });
+                if (!parent || parent.deleted) {
+                    return new Response(JSON.stringify({ error: "File not found" }), { status: 404 });
+                }
+            }
+            const metadata = await db.query.announcementMetadata.findFirst({
+                where: eq(announcementMetadata.messageId, announcementId),
+            });
+            if (metadata) {
+                const channel = await db.query.announcementChannels.findFirst({
+                    where: and(
+                        eq(announcementChannels.id, metadata.channelId),
+                        eq(announcementChannels.deleted, false),
+                    ),
+                });
+                if (!channel
+                    || !RequiresPermissions(locals, [Permission.ANNOUNCEMENTS])
+                    || !canViewAnnouncementChannel(channel, locals.user)) {
+                    return new Response(JSON.stringify({ error: "File not found" }), { status: 404 });
+                }
+            } else {
+                const isParticipant = await db.query.chatParticipants.findFirst({
+                    where: and(
+                        eq(chatParticipants.chatId, message.chatId),
+                        eq(chatParticipants.userId, locals.user.id),
+                    ),
+                });
+                if (!isParticipant || !RequiresPermissions(locals, [Permission.message])) {
+                    return new Response(JSON.stringify({ error: "File not found" }), { status: 404 });
+                }
+            }
+        }
+    } else if (decodedSegments[0] === uploadSubdirs.files) {
+        if (!uploadPublicAccess && !RequiresPermissions(locals, [Permission.exist])) {
+            return new Response(JSON.stringify({ error: "Access denied" }), { status: 403 });
+        }
+    } else {
+        return new Response(JSON.stringify({ error: "File not found" }), { status: 404 });
     }
 
     let absolutePath: string;

@@ -55,7 +55,7 @@ export const GET: RequestHandler = async ({ locals }) => {
             author: message.author,
             authorName: names.get(message.author) ?? "Unknown user",
             content: message.content,
-            attachments: message.attachments,
+            attachments: RequiresPermissions(locals, [Permission.attachment_view]) ? message.attachments : [],
             edited: message.edited,
             commentsEnabled: metadata.commentsEnabled,
             lastEditedBy: metadata.lastEditedBy,

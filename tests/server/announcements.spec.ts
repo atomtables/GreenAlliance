@@ -105,6 +105,9 @@ test.describe("Announcement subsystem (isolated)", () => {
         await signin(request, process.env.REG_USER, process.env.REG_PASS);
         expect((await request.get("/api/announcements")).status()).toBe(403);
 
+        await setPermissions(process.env.REG_USER!, [Permission.ANNOUNCEMENTS]);
+        expect((await request.get("/api/announcements")).status()).toBe(403);
+
         await setPermissions(process.env.REG_USER!, [Permission.exist, Permission.ANNOUNCEMENTS]);
         const denied = await createChannel(request, "Should not be created");
         expect(denied.response.status()).toBe(403);

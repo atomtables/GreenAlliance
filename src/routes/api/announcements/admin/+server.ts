@@ -17,15 +17,27 @@ export const GET: RequestHandler = async ({ locals }) => {
     })
         .from(announcementMetadata)
         .innerJoin(messages, eq(messages.id, announcementMetadata.messageId));
-    const userIds = [...new Set(rows.flatMap(({ metadata, message }) =>
-        [message.author, metadata.lastEditedBy].filter(Boolean) as string[]
-    ))];
+    const announcementIds = rows.map(({ message }) => message.id);
+    const comments = announcementIds.length > 0
+        ? await db.select().from(messages).where(inArray(messages.replyToMessageId, announcementIds))
+        : [];
+    const userIds = [...new Set([
+        ...rows.flatMap(({ metadata, message }) => [message.author, metadata.lastEditedBy].filter(Boolean) as string[]),
+        ...comments.map((comment) => comment.author),
+    ])];
     const userRows = userIds.length > 0
         ? await db.select({ id: users.id, username: users.username, firstName: users.firstName, lastName: users.lastName })
             .from(users).where(inArray(users.id, userIds))
         : [];
     const userById = new Map(userRows.map((user) => [user.id, user]));
     const channelById = new Map(channels.map((channel) => [channel.id, channel]));
+    const commentsByAnnouncement = new Map<string, typeof comments>();
+    for (const comment of comments) {
+        if (!comment.replyToMessageId) continue;
+        const parentComments = commentsByAnnouncement.get(comment.replyToMessageId) ?? [];
+        parentComments.push(comment);
+        commentsByAnnouncement.set(comment.replyToMessageId, parentComments);
+    }
 
     return Response.json({
         channels: channels.map((channel) => ({
@@ -44,11 +56,20 @@ export const GET: RequestHandler = async ({ locals }) => {
             author: userById.get(message.author) ?? { id: message.author, username: "unknown", firstName: "Unknown", lastName: "user" },
             editor: metadata.lastEditedBy ? userById.get(metadata.lastEditedBy) ?? null : null,
             content: message.content,
-            attachments: message.attachments,
+            attachments: RequiresPermissions(locals, [Permission.attachment_view]) ? message.attachments : [],
             edited: message.edited,
             editHistory: message.editHistory,
             deleted: message.deleted,
             commentsEnabled: metadata.commentsEnabled,
+            comments: (commentsByAnnouncement.get(message.id) ?? []).map((comment) => ({
+                id: comment.id,
+                author: userById.get(comment.author) ?? { id: comment.author, username: "unknown", firstName: "Unknown", lastName: "user" },
+                content: comment.content,
+                attachments: RequiresPermissions(locals, [Permission.attachment_view]) ? comment.attachments : [],
+                edited: comment.edited,
+                editHistory: comment.editHistory,
+                deleted: comment.deleted,
+            })),
         })).sort((a, b) => BigInt(b.id) > BigInt(a.id) ? 1 : -1),
     });
 };
