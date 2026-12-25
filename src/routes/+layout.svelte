@@ -115,7 +115,7 @@
             elements={[
                 { name: "Messages", url: "/messages/chat" },
                 data.user?.permissions.includes(Permission.message_moderate) && data.user?.role >= Role.mentor && { name: "Message Log", url: "/messages/admin" },
-                { name: "Announcements", url: "/messages/announcements" },
+                data.user?.permissions.includes(Permission.ANNOUNCEMENTS) && { name: "Announcements", url: "/messages/announcements" },
             ].filter(v=>v)}
         />
         </div>
