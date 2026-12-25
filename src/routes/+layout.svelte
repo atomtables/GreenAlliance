@@ -8,7 +8,8 @@
     import { Permission, Role } from "$lib/types/types";
 
     let { data, children } = $props();
-    let { user, session } = data || {};
+    let user = $derived(data?.user);
+    let configuration = $derived(data?.configuration);
 
     let url = $derived(page.url.pathname);
     let isScrolled = $state(false);
@@ -92,32 +93,36 @@
         <HeaderTab name="About" href="/about" />
         <HeaderTab name="Account" href="/account/signin" activeUrl="/account" />
         <HeaderTab name="Account" href="/account" showOnAuth />
-        <HeaderTab
-            name="Users"
-            href="/users"
-            showOnAuth
-        />
-        <HeaderTab
-            name="Meetings"
-            activeUrl="/meetings"
-            showOnAuth
-            isDropdown
-            elements={[
-                { name: "Calendar", url: "/meetings/calendar" },
-                { name: "Modify Members/Groups", url: "/users/modify" },
-            ]}
-        />
-        <HeaderTab
-            name="Comms"
-            activeUrl="/messages"
-            showOnAuth
-            isDropdown
-            elements={[
-                { name: "Messages", url: "/messages/chat" },
-                data.user?.permissions.includes(Permission.message_moderate) && data.user?.role >= Role.mentor && { name: "Message Log", url: "/messages/admin" },
-                { name: "Announcements", url: "/messages/announcements" },
-            ].filter(v=>v)}
-        />
+        {#if configuration?.features?.userDirectory}
+            <HeaderTab name="Users" href="/users" showOnAuth />
+        {/if}
+        {#if configuration?.features?.calendar}
+            <HeaderTab
+                name="Meetings"
+                activeUrl="/meetings"
+                showOnAuth
+                isDropdown
+                elements={[
+                    { name: "Calendar", url: "/meetings/calendar" },
+                    { name: "Modify Members/Groups", url: "/users/modify" },
+                ]}
+            />
+        {/if}
+        {#if configuration?.features?.chats}
+            <HeaderTab
+                name="Comms"
+                activeUrl="/messages"
+                showOnAuth
+                isDropdown
+                elements={[
+                    { name: "Messages", url: "/messages/chat" },
+                    data.user?.permissions.includes(Permission.message_moderate) && data.user?.role >= Role.mentor && { name: "Message Log", url: "/messages/admin" },
+                ].filter(v=>v)}
+            />
+        {/if}
+        {#if user?.role === Role.administrator}
+            <HeaderTab name="Configuration" href="/admin/configuration" showOnAuth />
+        {/if}
         </div>
     </div>
 </header>

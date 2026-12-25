@@ -20,6 +20,11 @@ change code.mjs to change the default username (which is **atomtables** with pas
 - you work on the backend ill work on the frontend and when we commit hopefully we dont have merge conflicts
 - pray that the git doesnt get reset 😭🙏
 
+## Team configuration
+Administrators can manage team-wide feature switches, default permissions by subteam and role, and individual user roles and permissions at `/admin/configuration`. Feature switches are enforced on page and API routes; message reactions and attachments also have server-side checks. Role/subteam defaults apply to new signups only. Existing users are changed only after an administrator opts in, reviews the affected user list, and confirms the operation; individual permission overrides are preserved.
+
+Configuration is stored in the team database. Run `npm run db:migrate` to apply the configuration migration. API-key management is not included in this version. Run the separate configuration suite with `npm run tests:configuration`.
+
 ## if youre here for flavortown:
 this is the portion of the repo i worked on, so its only the messaging features that ive worked on for the most part.
 the messaging is supposed to centralise the sources where people have to communicate. it can also mean that team members without advanced smartphone features or limited data can get other forms of text like sms or email to receive and respond to messages. 

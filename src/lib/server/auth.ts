@@ -6,6 +6,7 @@ import * as table from '$lib/server/db/schema.js';
 import {hash, verify} from "@node-rs/argon2";
 import {isRedirect, redirect} from '@sveltejs/kit';
 import type {User} from '$lib/types/types';
+import {getTeamConfiguration, permissionsForNewUser} from '$lib/server/configuration';
 
 const DAY_IN_MS = 1000 * 60 * 60 * 24;
 
@@ -45,6 +46,7 @@ export function cleanUserFromDatabase(user: typeof table.users.$inferSelect): Us
 		avatar: typeof user.avatar === "string" ? user.avatar : user.avatar ? String(user.avatar) : "",
 		role: user.role,
 		permissions: user.permissions ?? [],
+		permissionsOverride: user.permissionsOverride,
 		subteam: user.subteam,
 		tosAgreedAt: user.tosAgreedAt instanceof Date ? user.tosAgreedAt.getTime() : user.tosAgreedAt ? Number(user.tosAgreedAt) : null,
 	};
@@ -261,7 +263,12 @@ export const validateRegister = async (formData: FormData) => {
 			email,
 			subteam: joinCodeData.subteam,
 			role: joinCodeData.role,
-			permissions: [0, 31]
+			permissions: permissionsForNewUser(
+				await getTeamConfiguration(),
+				joinCodeData.subteam,
+				joinCodeData.role,
+			),
+			permissionsOverride: false,
 		} as InferInsertModel<typeof table.users>);
 	} catch (e) {
 		if (isRedirect(e)) throw e;
