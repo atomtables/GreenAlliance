@@ -11,7 +11,7 @@ Announcements remain in the Communications navigation and reuse chats, messages,
 | `ANNOUNCEMENTS_MODERATE` | Required with `ANNOUNCEMENTS` to create channels and edit or delete any announcement. Moderator edits retain the original author and record the editor's identity. Also grants access to the announcement admin view. |
 | `announcement_reply` | Required to post, edit, or delete one's own comments. Comments are enabled by default and can be disabled per announcement by its author or a moderator; disabling comments prevents new comments while existing comments remain readable. |
 | `announcement_react` | Required to add or remove reactions on announcements and comments. There are no per-announcement reaction restrictions. |
-| `attachment_upload` | Required to upload attachments; announcement and comment endpoints also verify that attached files belong to the current user. |
+| `attachment_upload` | Required to upload attachments; announcement and comment endpoints verify that attached files belong to the current user and have not already been associated with a message. Uploads are limited to 25 MB per file and 10 files per message. |
 | `attachment_view` | Required to download attachments. Announcement files are additionally restricted to users who can view their channel; chat files remain limited to chat participants. |
 
 The page routes enforce read/moderation permissions through route rules and page loaders. Every API handler also checks its own permissions because API routes do not inherit the page-route checks. Unauthorized moderator page/API requests are hidden with a 404; other unauthorized API operations return 403.

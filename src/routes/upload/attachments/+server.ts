@@ -13,6 +13,8 @@ import {
 } from "$lib/server/upload";
 import fs from "node:fs/promises";
 
+const MAX_ATTACHMENT_SIZE = 25 * 1024 * 1024;
+
 export const POST: RequestHandler = async ({ request, locals }) => {
     const canUploadInMessaging = RequiresPermissions(locals, [Permission.exist, Permission.message, Permission.attachment_upload]);
     const canUploadInAnnouncements = RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS, Permission.attachment_upload]);
@@ -30,6 +32,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     const file = formData.get("file");
     if (!(file instanceof File)) {
         return new Response(JSON.stringify({ error: "File is required" }), { status: 400 });
+    }
+    if (file.size > MAX_ATTACHMENT_SIZE) {
+        return new Response(JSON.stringify({ error: "Attachment exceeds the 25 MB size limit" }), { status: 413 });
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());

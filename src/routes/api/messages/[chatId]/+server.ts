@@ -4,7 +4,7 @@ import {attachments, chatParticipants, messages} from "$lib/server/db/schema";
 import {type Message, normaliseChatFromDatabase, normaliseMessageFromDatabase} from "$lib/types/messages";
 import {Permission} from "$lib/types/types";
 import type {RequestHandler} from "@sveltejs/kit";
-import {and, count, desc, eq, gt, inArray, type InferInsertModel, ne, sql} from "drizzle-orm";
+import {and, count, desc, eq, gt, inArray, type InferInsertModel, isNull, ne, sql} from "drizzle-orm";
 import {_clients as clients} from "../stream/+server";
 import {messagesReactions, messagesReadReceipts} from "$lib/server/db/schema/messages";
 import {checkForBadWords} from "$lib/server/admin/badwords";
@@ -175,6 +175,9 @@ export const POST: RequestHandler = async ({ request, locals, params }) => {
     if (content.length > MAX_MESSAGE_LENGTH) {
         return new Response(JSON.stringify({ error: `Message content exceeds maximum length of ${MAX_MESSAGE_LENGTH} characters` }), { status: 400 });
     }
+    if (attachmentUrls.length > 10) {
+        return new Response(JSON.stringify({ error: "A message may have at most 10 attachments" }), { status: 400 });
+    }
 
     // Check for bad words
     const badWordsFound = checkForBadWords(content);
@@ -218,39 +221,57 @@ export const POST: RequestHandler = async ({ request, locals, params }) => {
         return new Response(JSON.stringify({ error: "Internal server error" }), { status: 500 });
     }
 
+    if (attachmentUrls.length > 0) {
+        const ownedAttachments = await db.select({ url: attachments.url })
+            .from(attachments)
+            .where(and(
+                eq(attachments.author, locals.user.id),
+                inArray(attachments.url, attachmentUrls),
+                isNull(attachments.messageId),
+            ));
+        if (new Set(ownedAttachments.map((item) => item.url)).size !== attachmentUrls.length) {
+            return new Response(JSON.stringify({ error: "One or more attachments are invalid or already used" }), { status: 400 });
+        }
+    }
+
     let item: Message;
     try {
-        // now we can create the message in the database
-        item = await db
-            .insert(messages)
-            .values({
-                chatId,
-                author: locals.user.id,
-                content,
-                attachments: attachmentUrls,
-            } as InferInsertModel<typeof messages>)
-            .returning()
-            .then((res) => {
-                const item = res[0];
-                return normaliseMessageFromDatabase(item);
-            });
+        item = await db.transaction(async (tx) => {
+            const inserted = await tx.insert(messages)
+                .values({
+                    chatId,
+                    author: locals.user!.id,
+                    content,
+                    attachments: attachmentUrls,
+                } as InferInsertModel<typeof messages>)
+                .returning()
+                .then((res) => res[0]);
+            const normalized = normaliseMessageFromDatabase(inserted);
+            if (attachmentUrls.length > 0) {
+                const linked = await tx.update(attachments)
+                    .set({ messageId: normalized.id } as typeof attachments.$inferSelect)
+                    .where(and(
+                        eq(attachments.author, locals.user!.id),
+                        inArray(attachments.url, attachmentUrls),
+                        isNull(attachments.messageId),
+                    ))
+                    .returning({ url: attachments.url });
+                if (new Set(linked.map((attachment) => attachment.url)).size !== attachmentUrls.length) {
+                    throw new Error("ATTACHMENT_ALREADY_USED");
+                }
+            }
+            return normalized;
+        });
 
         const normalisedItem = normaliseMessageFromDatabase(item as any);
-
-        if (attachmentUrls.length > 0) {
-            await db
-                .update(attachments)
-                .set({ messageId: normalisedItem.id } as typeof attachments.$inferSelect)
-                .where(and(
-                    eq(attachments.author, locals.user.id),
-                    inArray(attachments.url, attachmentUrls)
-                ));
-        }
 
         // notify only chat participants
         const participantIds = await getChatParticipantIds(chatId!);
         notifyParticipants(participantIds, locals.user!.id, "message", JSON.stringify({ message: normalisedItem }));
     } catch (e) {
+        if (e instanceof Error && e.message === "ATTACHMENT_ALREADY_USED") {
+            return new Response(JSON.stringify({ error: "One or more attachments are invalid or already used" }), { status: 400 });
+        }
         console.error(`${request.url}: Error creating message: `, e);
         return new Response(JSON.stringify({ error: "Internal server error" }), { status: 500 });
     }

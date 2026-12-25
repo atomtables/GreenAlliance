@@ -5,9 +5,10 @@ import { db } from "$lib/server/db";
 import { announcementMetadata, attachments, messages, messagesReactions, users } from "$lib/server/db/schema";
 import { Permission } from "$lib/types/types";
 import type { RequestHandler } from "@sveltejs/kit";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 
 const MAX_COMMENT_LENGTH = 10000;
+const MAX_ATTACHMENT_COUNT = 10;
 const allowedEmojis = ["👍", "👎", "❤️", "❗", "❓", "🔥", "💀", "🙂"];
 
 async function getAnnouncement(messageId: string) {
@@ -83,6 +84,9 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
     if (!content || content.length > MAX_COMMENT_LENGTH) {
         return new Response(JSON.stringify({ error: "Comment content is invalid" }), { status: 400 });
     }
+    if (attachmentUrls.length > MAX_ATTACHMENT_COUNT) {
+        return new Response(JSON.stringify({ error: `A comment may have at most ${MAX_ATTACHMENT_COUNT} attachments` }), { status: 400 });
+    }
     if (checkForBadWords(content).length > 0) {
         return new Response(JSON.stringify({ error: "Your comment contains words that are not allowed.", badWords: true }), { status: 400 });
     }
@@ -92,26 +96,47 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
         }
         const ownedAttachments = await db.select({ url: attachments.url })
             .from(attachments)
-            .where(and(eq(attachments.author, locals.user.id), inArray(attachments.url, attachmentUrls)));
+            .where(and(
+                eq(attachments.author, locals.user.id),
+                inArray(attachments.url, attachmentUrls),
+                isNull(attachments.messageId),
+            ));
         if (new Set(ownedAttachments.map((item) => item.url)).size !== attachmentUrls.length) {
             return new Response(JSON.stringify({ error: "One or more attachments are invalid" }), { status: 400 });
         }
     }
 
-    const comment = await db.transaction(async (tx) => {
-        const inserted = await tx.insert(messages).values({
-            chatId: announcement.message.chatId,
-            author: locals.user!.id,
-            content,
-            attachments: attachmentUrls,
-            replyToMessageId: announcement.message.id,
-        }).returning().then((rows) => rows[0]);
-        if (attachmentUrls.length > 0) {
-            await tx.update(attachments).set({ messageId: inserted.id })
-                .where(and(eq(attachments.author, locals.user!.id), inArray(attachments.url, attachmentUrls)));
+    let comment;
+    try {
+        comment = await db.transaction(async (tx) => {
+            const inserted = await tx.insert(messages).values({
+                chatId: announcement.message.chatId,
+                author: locals.user!.id,
+                content,
+                attachments: attachmentUrls,
+                replyToMessageId: announcement.message.id,
+            }).returning().then((rows) => rows[0]);
+            if (attachmentUrls.length > 0) {
+                const linked = await tx.update(attachments).set({ messageId: inserted.id })
+                    .where(and(
+                        eq(attachments.author, locals.user!.id),
+                        inArray(attachments.url, attachmentUrls),
+                        isNull(attachments.messageId),
+                    ))
+                    .returning({ url: attachments.url });
+                if (new Set(linked.map((item) => item.url)).size !== attachmentUrls.length) {
+                    throw new Error("ATTACHMENT_ALREADY_USED");
+                }
+            }
+            return inserted;
+        });
+    } catch (error) {
+        if (error instanceof Error && error.message === "ATTACHMENT_ALREADY_USED") {
+            return new Response(JSON.stringify({ error: "One or more attachments are invalid or already used" }), { status: 400 });
         }
-        return inserted;
-    });
+        console.error(`${request.url}: Error creating announcement comment:`, error);
+        return new Response(JSON.stringify({ error: "Internal server error" }), { status: 500 });
+    }
     return Response.json({ id: comment.id }, { status: 201 });
 };
 

@@ -5,17 +5,18 @@ import { Pool } from "pg";
 import {
     announcementChannels,
     announcementMetadata,
+    attachments,
     chats,
     messages,
     messagesReactions,
     users,
 } from "../../src/lib/server/db/schema";
 import { Permission } from "../../src/lib/types/types";
-import { signin } from "./util";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const db = drizzle(pool);
 const createdChannelIds: string[] = [];
+const createdAttachmentUrls: string[] = [];
 const originalPermissions = new Map<string, number[]>();
 let moderatorId = "";
 let regularId = "";
@@ -26,7 +27,19 @@ const testPermissions = [
     Permission.ANNOUNCEMENTS_MODERATE,
     Permission.announcement_reply,
     Permission.announcement_react,
+    Permission.attachment_upload,
 ];
+
+async function signin(request: any, username: string, password: string) {
+    const response = await request.post("/api/users/signin", {
+        headers: {
+            Origin: "http://localhost:4173",
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+        data: new URLSearchParams({ username, password }).toString(),
+    });
+    expect(response.ok()).toBeTruthy();
+}
 
 async function setPermissions(username: string, permissions: number[]) {
     await db.update(users).set({ permissions: permissions as Permission[] }).where(eq(users.username, username));
@@ -34,6 +47,7 @@ async function setPermissions(username: string, permissions: number[]) {
 
 async function createChannel(request: any, name: string, audience: { userIds?: string; subteams?: string; roles?: string } = {}) {
     const response = await request.post("/api/announcements/channels", {
+        headers: { Origin: "http://localhost:4173" },
         multipart: {
             name,
             userIds: audience.userIds ?? "",
@@ -48,6 +62,7 @@ async function createChannel(request: any, name: string, audience: { userIds?: s
 
 async function createAnnouncement(request: any, channelId: string, commentsEnabled = true, content = "Test announcement") {
     return request.post("/api/announcements", {
+        headers: { Origin: "http://localhost:4173" },
         multipart: { channelId, content, commentsEnabled: String(commentsEnabled) },
     });
 }
@@ -69,11 +84,38 @@ test.describe("Announcement subsystem (isolated)", () => {
         ]);
     });
 
+    test("an uploaded attachment can only be associated with one announcement", async ({ request }) => {
+        await signin(request, process.env.MOD_USER, process.env.MOD_PASS);
+        const { result: channelResult } = await createChannel(request, "Attachment ownership channel");
+        const url = `/files/attachments/announcement-test-${Date.now()}.txt`;
+        createdAttachmentUrls.push(url);
+        await db.insert(attachments).values({
+            author: moderatorId,
+            filename: "announcement-test.txt",
+            filesize: 1,
+            url,
+        });
+
+        const first = await request.post("/api/announcements", {
+            headers: { Origin: "http://localhost:4173" },
+            multipart: { channelId: channelResult.channel.id, content: "First use", attachments: url },
+        });
+        expect(first.status()).toBe(201);
+        const second = await request.post("/api/announcements", {
+            headers: { Origin: "http://localhost:4173" },
+            multipart: { channelId: channelResult.channel.id, content: "Second use", attachments: url },
+        });
+        expect(second.status()).toBe(400);
+    });
+
     test.afterAll(async () => {
         const channelRows = createdChannelIds.length > 0
             ? await db.select().from(announcementChannels).where(inArray(announcementChannels.id, createdChannelIds))
             : [];
         const chatIds = channelRows.map((channel) => channel.chatId);
+        if (createdAttachmentUrls.length > 0) {
+            await db.delete(attachments).where(inArray(attachments.url, createdAttachmentUrls));
+        }
         const messageRows = chatIds.length > 0
             ? await db.select({ id: messages.id }).from(messages).where(inArray(messages.chatId, chatIds))
             : [];
@@ -134,25 +176,32 @@ test.describe("Announcement subsystem (isolated)", () => {
 
         await signin(request, process.env.REG_USER, process.env.REG_PASS);
         const blocked = await request.post(`/api/announcements/${announcementId}/comments`, {
+            headers: { Origin: "http://localhost:4173" },
             multipart: { content: "Should be blocked" },
         });
         expect(blocked.status()).toBe(403);
 
         await signin(request, process.env.MOD_USER, process.env.MOD_PASS);
         expect((await request.patch(`/api/announcements/${announcementId}`, {
+            headers: { Origin: "http://localhost:4173" },
             multipart: { commentsEnabled: "true" },
         })).status()).toBe(204);
 
         await signin(request, process.env.REG_USER, process.env.REG_PASS);
         const allowed = await request.post(`/api/announcements/${announcementId}/comments`, {
+            headers: { Origin: "http://localhost:4173" },
             multipart: { content: "Allowed comment" },
         });
         expect(allowed.status()).toBe(201);
 
         await signin(request, process.env.MOD_USER, process.env.MOD_PASS);
-        expect((await request.patch(`/api/announcements/${announcementId}`, { multipart: { commentsEnabled: "false" } })).status()).toBe(204);
+        expect((await request.patch(`/api/announcements/${announcementId}`, {
+            headers: { Origin: "http://localhost:4173" },
+            multipart: { commentsEnabled: "false" },
+        })).status()).toBe(204);
         await signin(request, process.env.REG_USER, process.env.REG_PASS);
         const blockedAgain = await request.post(`/api/announcements/${announcementId}/comments`, {
+            headers: { Origin: "http://localhost:4173" },
             multipart: { content: "Blocked again" },
         });
         expect(blockedAgain.status()).toBe(403);
@@ -170,9 +219,12 @@ test.describe("Announcement subsystem (isolated)", () => {
 
         await signin(request, process.env.MOD_USER, process.env.MOD_PASS);
         expect((await request.patch(`/api/announcements/${announcementId}`, {
+            headers: { Origin: "http://localhost:4173" },
             multipart: { content: "Moderated announcement" },
         })).status()).toBe(204);
-        expect((await request.delete(`/api/announcements/${announcementId}`)).status()).toBe(204);
+        expect((await request.delete(`/api/announcements/${announcementId}`, {
+            headers: { Origin: "http://localhost:4173" },
+        })).status()).toBe(204);
 
         const [message] = await db.select().from(messages).where(eq(messages.id, announcementId));
         const [metadata] = await db.select().from(announcementMetadata).where(eq(announcementMetadata.messageId, announcementId));

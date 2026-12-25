@@ -5,9 +5,10 @@ import { announcementChannels, announcementMetadata, attachments, messages, mess
 import { canViewAnnouncementChannel } from "$lib/server/announcements";
 import { Permission } from "$lib/types/types";
 import type { RequestHandler } from "@sveltejs/kit";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 
 const MAX_ANNOUNCEMENT_LENGTH = 10000;
+const MAX_ATTACHMENT_COUNT = 10;
 
 export const GET: RequestHandler = async ({ locals }) => {
     if (!RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS]) || !locals.user) {
@@ -87,6 +88,9 @@ export const POST: RequestHandler = async ({ locals, request }) => {
     if (content.length > MAX_ANNOUNCEMENT_LENGTH) {
         return new Response(JSON.stringify({ error: `Announcement content exceeds ${MAX_ANNOUNCEMENT_LENGTH} characters` }), { status: 400 });
     }
+    if (attachmentUrls.length > MAX_ATTACHMENT_COUNT) {
+        return new Response(JSON.stringify({ error: `An announcement may have at most ${MAX_ATTACHMENT_COUNT} attachments` }), { status: 400 });
+    }
     if (checkForBadWords(content).length > 0) {
         return new Response(JSON.stringify({ error: "Your announcement contains words that are not allowed.", badWords: true }), { status: 400 });
     }
@@ -104,7 +108,11 @@ export const POST: RequestHandler = async ({ locals, request }) => {
         }
         const ownedAttachments = await db.select({ url: attachments.url })
             .from(attachments)
-            .where(and(eq(attachments.author, locals.user.id), inArray(attachments.url, attachmentUrls)));
+            .where(and(
+                eq(attachments.author, locals.user.id),
+                inArray(attachments.url, attachmentUrls),
+                isNull(attachments.messageId),
+            ));
         if (new Set(ownedAttachments.map((item) => item.url)).size !== attachmentUrls.length) {
             return new Response(JSON.stringify({ error: "One or more attachments are invalid" }), { status: 400 });
         }
@@ -124,16 +132,24 @@ export const POST: RequestHandler = async ({ locals, request }) => {
                 commentsEnabled,
             });
             if (attachmentUrls.length > 0) {
-                await tx.update(attachments).set({ messageId: inserted.id })
+                const linked = await tx.update(attachments).set({ messageId: inserted.id })
                     .where(and(
                         eq(attachments.author, locals.user!.id),
                         inArray(attachments.url, attachmentUrls),
-                    ));
+                        isNull(attachments.messageId),
+                    ))
+                    .returning({ url: attachments.url });
+                if (new Set(linked.map((item) => item.url)).size !== attachmentUrls.length) {
+                    throw new Error("ATTACHMENT_ALREADY_USED");
+                }
             }
             return inserted;
         });
         return Response.json({ id: message.id }, { status: 201 });
     } catch (error) {
+        if (error instanceof Error && error.message === "ATTACHMENT_ALREADY_USED") {
+            return new Response(JSON.stringify({ error: "One or more attachments are invalid or already used" }), { status: 400 });
+        }
         console.error(`${request.url}: Error creating announcement:`, error);
         return new Response(JSON.stringify({ error: "Internal server error" }), { status: 500 });
     }
