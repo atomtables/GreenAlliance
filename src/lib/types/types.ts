@@ -60,6 +60,9 @@ export enum Permission {
     users_moderate, // see all activity performed by users
     attachment_view,
     attachment_upload,
+    ANNOUNCEMENTS,
+    ANNOUNCEMENTS_CREATE,
+    ANNOUNCEMENTS_MODERATE,
 }
 
 export type User = {
