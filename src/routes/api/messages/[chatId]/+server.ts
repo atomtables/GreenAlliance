@@ -8,6 +8,7 @@ import {and, count, desc, eq, gt, inArray, type InferInsertModel, ne, sql} from 
 import {_clients as clients} from "../stream/+server";
 import {messagesReactions, messagesReadReceipts} from "$lib/server/db/schema/messages";
 import {checkForBadWords} from "$lib/server/admin/badwords";
+import {applyMessageFeatureSettings} from "$lib/server/configuration";
 
 const MAX_MESSAGE_LENGTH = 10000;
 
@@ -131,7 +132,8 @@ export const GET: RequestHandler = async ({ request, params, locals }) => {
                 }
             })
             .then((rows) => rows.reverse())
-            .then((rows) => rows.map(normaliseMessageFromDatabase));
+            .then((rows) => rows.map((row) =>
+                applyMessageFeatureSettings(normaliseMessageFromDatabase(row), locals.configuration.features)));
 
         return new Response(JSON.stringify(latest), { status: 200 });
     }
@@ -145,7 +147,8 @@ export const GET: RequestHandler = async ({ request, params, locals }) => {
         })
         .then((rows) => rows.reverse());
 
-    const cleanedMessages = messagesBefore.map(normaliseMessageFromDatabase);
+    const cleanedMessages = messagesBefore.map((message) =>
+        applyMessageFeatureSettings(normaliseMessageFromDatabase(message), locals.configuration.features));
 
     return new Response(JSON.stringify(cleanedMessages), { status: 200 });
 };
@@ -169,6 +172,9 @@ export const POST: RequestHandler = async ({ request, locals, params }) => {
             .map((value) => value?.toString().trim())
             .filter((value) => value)
     ));
+    if (attachmentUrls.length > 0 && !locals.configuration.features.messageAttachments) {
+        return new Response(JSON.stringify({ error: "Message attachments are disabled" }), { status: 404 });
+    }
     if (!chatId || !content) {
         return new Response(JSON.stringify({ error: "Please provide all required fields" }), { status: 400 });
     }
@@ -411,6 +417,9 @@ export const PATCH: RequestHandler = async ({ request, locals, params }) => {
 
 // React to a message (idempotent btw)
 export const PUT: RequestHandler = async ({ request, locals, params }) => {
+    if (!locals.configuration.features.messageReactions) {
+        return new Response(JSON.stringify({ error: "Message reactions are disabled" }), { status: 404 });
+    }
     if (!RequiresPermissions(locals, [Permission.message, Permission.message_send])) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 401 });
     }

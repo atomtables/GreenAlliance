@@ -9,6 +9,7 @@ export const load = async ({ locals, fetch, depends }) => {
     const hasUserListPerm = locals.user?.permissions?.includes(Permission.users) ?? false;
 
     return {
+        features: locals.configuration.features,
         chats: messagesData.then((data) => data.chats as Chat[]),
         // If the user has the "users" permission, they can access the full user list.
         // Otherwise, merge allowedUsers (who they can message) with chat participant users

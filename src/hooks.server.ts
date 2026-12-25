@@ -4,9 +4,15 @@ import * as auth from '$lib/server/auth.js';
 import "$lib/prototypes/prototypes";
 import {Role} from '$lib/types/types';
 import {canUserAccess} from './sitemap';
+import {getTeamConfiguration, isFeatureEnabledForPath} from '$lib/server/configuration';
 
 const handleAuth: Handle = async ({ event, resolve }) => {
 	const isApi = event.url.pathname.startsWith('/api');
+	const configuration = await getTeamConfiguration();
+	event.locals.configuration = configuration;
+	if (!isFeatureEnabledForPath(event.url.pathname, configuration)) {
+		return new Response('Not Found', { status: 404 });
+	}
 	const sessionToken = event.cookies.get(auth.sessionCookieName);
 
 	if (!sessionToken) {

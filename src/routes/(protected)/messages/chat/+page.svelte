@@ -895,6 +895,7 @@
                                     {/if}
                                 {/if}
                                 <div class="relative {isMine ? 'bg-green-600!' : 'bg-gray-600!'} text-white p-3 shadow-md break-words rounded-md" style="background-color: {bubbleBgColor};">
+                                    {#if data.features.messageReactions}
                                     <div
                                             class="absolute bg-gray-700 flex rounded-full {isMine ? 'flex-row' : 'flex-row-reverse'} items-center z-10 transition-all {openEmojiSelectorForMessage === message.id || reactionGroups.length > 0 ? 'opacity-100' : 'opacity-0'} group-hover:opacity-100"
                                             style="top: -14px; {isMine ? 'right' : 'left'}: calc(100% - 14px);"
@@ -945,6 +946,7 @@
                                             </div>
                                         {/if}
                                     </div>
+                                    {/if}
                                     {message.content}
                                     {#if tail}
                                         <div class="absolute {isMine ? '-right-2' : '-left-2'} bottom-0 w-0 h-0 border-solid border-t-15 border-t-transparent {isMine ? 'border-l-[15px] border-l-green-600' : 'border-r-[15px] border-r-gray-600'}"></div>
@@ -1058,9 +1060,9 @@
                                         {@const stamp = snowflakeToDate(message.id)}
                                         {@const prevStamp = i > 0 ? snowflakeToDate(messages[chat.id][i - 1].id) : null}
                                         {@const showDaySeparator = !prevStamp || stamp.toDateString() !== prevStamp.toDateString()}
-                                        {@const reactionGroups = Object.entries(
+                                        {@const reactionGroups = Object.entries(data.features.messageReactions ?
                                             Object.values(message.reactions ?? {}).reduce((acc: Record<string, number>, emj: string) => { acc[emj] = (acc[emj] || 0) + 1; return acc; }, {})
-                                        )}
+                                        : {})}
                                         <span animate:flip style="display: contents;" id={"message-" + message.id}>
                                             {#if showDaySeparator}
                                                 <div class="flex items-center gap-3 my-4 text-xs text-gray-300/80">
@@ -1097,7 +1099,7 @@
                                     </IconButton>
                                     {const user = data.user}
                                     {@debug user}
-                                    {#if data.user.permissions.includes(Permission.attachment_upload)}
+                                    {#if data.features.messageAttachments && data.user.permissions.includes(Permission.attachment_upload)}
 
                                         <IconButton onclick={() => attachmentInput?.click()} transparent>
                                             <span class="material-symbols-outlined icons-fill">attach_file</span>
@@ -1127,7 +1129,7 @@
                                     <span class="material-symbols-outlined icons-fill">send</span>
                                 </IconButton>
                             </div>
-                            {#if pendingAttachments.length > 0}
+                            {#if data.features.messageAttachments && pendingAttachments.length > 0}
                                 <div class="w-full bg-gray-700 px-2 pb-2 flex flex-wrap gap-2">
                                     {#each pendingAttachments as attachment (attachment.id)}
                                         <div class="flex items-center gap-2 bg-gray-600 text-xs text-white px-2 py-1 rounded">

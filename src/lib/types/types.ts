@@ -78,6 +78,7 @@ export type User = {
     avatar: string,
     role: Role,
     permissions: Permission[],
+    permissionsOverride: boolean,
     subteam: string,
     tosAgreedAt: number | null,
 }
