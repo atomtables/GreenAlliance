@@ -1,0 +1,79 @@
+import { expect, test } from "@playwright/test";
+import { eq, inArray } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
+import { announcementChannels, announcementMetadata, chats, messages, messagesReactions } from "../../src/lib/server/db/schema";
+import { Permission } from "../../src/lib/types/types";
+import { signin as signinPage, getUserPermissions, setAllUserPermissions } from "./util";
+import { signin as signinRequest } from "../server/util";
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const db = drizzle(pool);
+const permissions = [
+    Permission.exist,
+    Permission.ANNOUNCEMENTS,
+    Permission.ANNOUNCEMENTS_CREATE,
+    Permission.ANNOUNCEMENTS_MODERATE,
+    Permission.announcement_reply,
+    Permission.announcement_react,
+];
+let originalPermissions: number[] = [];
+let channelId = "";
+let channelChatId = "";
+let announcementId = "";
+const channelName = `Announcement toggle ${Date.now()}`;
+
+test.describe("Announcement comments toggle UI (isolated)", () => {
+    test.beforeAll(async ({ request }) => {
+        originalPermissions = await getUserPermissions(process.env.MOD_USER!);
+        await setAllUserPermissions(process.env.MOD_USER!, permissions);
+        await signinRequest(request, process.env.MOD_USER, process.env.MOD_PASS);
+        const channelResponse = await request.post("/api/announcements/channels", {
+            multipart: { name: channelName },
+        });
+        if (!channelResponse.ok()) throw new Error("Could not create channel for announcement UI test");
+        const channel = await channelResponse.json();
+        channelId = channel.channel.id;
+        const postResponse = await request.post("/api/announcements", {
+            multipart: { channelId, content: "Comments are enabled by default" },
+        });
+        if (!postResponse.ok()) throw new Error("Could not create announcement for UI test");
+        announcementId = (await postResponse.json()).id;
+        channelChatId = (await db.select().from(announcementChannels).where(eq(announcementChannels.id, channelId)))[0].chatId;
+    });
+
+    test.afterAll(async () => {
+        if (channelChatId) {
+            const messageRows = await db.select({ id: messages.id }).from(messages).where(eq(messages.chatId, channelChatId));
+            const messageIds = messageRows.map((row) => row.id);
+            if (messageIds.length > 0) {
+                await db.delete(messagesReactions).where(inArray(messagesReactions.messageId, messageIds));
+                await db.delete(announcementMetadata).where(inArray(announcementMetadata.messageId, messageIds));
+                await db.delete(messages).where(inArray(messages.id, messageIds));
+            }
+            await db.delete(announcementChannels).where(eq(announcementChannels.id, channelId));
+            await db.delete(chats).where(eq(chats.id, channelChatId));
+        }
+        await setAllUserPermissions(process.env.MOD_USER!, originalPermissions);
+        await pool.end();
+    });
+
+    test("toggles comments off and back on for the announcement author", async ({ page }) => {
+        await signinPage(page, process.env.MOD_USER, process.env.MOD_PASS);
+        await page.goto("/messages/announcements");
+        await page.getByRole("button", { name: channelName }).click();
+        await expect(page.getByText("Comments are enabled by default")).toBeVisible();
+
+        await page.getByRole("button", { name: "Turn comments off" }).click();
+        await expect(page.getByText("Comments are off")).toBeVisible();
+        const readCommentsEnabled = async () => page.evaluate(async (id) => {
+            const response = await fetch(`/api/announcements/${id}/comments`);
+            return (await response.json()).commentsEnabled;
+        }, announcementId);
+        expect(await readCommentsEnabled()).toBe(false);
+
+        await page.getByRole("button", { name: "Turn comments on" }).click();
+        await expect(page.getByRole("button", { name: "Comments" })).toBeVisible();
+        expect(await readCommentsEnabled()).toBe(true);
+    });
+});
