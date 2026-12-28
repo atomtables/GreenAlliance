@@ -64,7 +64,7 @@
         : ''} header-container"
 >
     <div
-        class="flex items-center justify-center relative p-5 bg-green-400 dark:bg-green-700"
+        class="flex items-center justify-center relative p-5 bg-green-700"
     >
         <div class="text-center w-full font-bold text-xl">
             THE GREEN ALLIANCE
@@ -77,7 +77,7 @@
             {/if}
         </div>
     </div>
-    <div class="bg-green-300 dark:bg-green-800 nav-wrap">
+    <div class="bg-green-800 nav-wrap">
         <div
             class="flex flex-row flex-nowrap overflow-x-auto nav-strip justify-center"
         >

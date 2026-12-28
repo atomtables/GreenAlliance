@@ -16,7 +16,7 @@
     };
 </script>
 
-<button class="uppercase py-4 px-5 font-bold text-gray-800 dark:text-gray-300 hover:text-inherit hover:bg-neutral-500/40 active:bg-neutral-400/40 cursor-pointer transition-all {condition && 'bg-neutral-400/40 !text-inherit'} auth"
+<button class="uppercase py-4 px-5 font-bold text-gray-300 hover:text-inherit hover:bg-neutral-500/40 active:bg-neutral-400/40 cursor-pointer transition-all {condition && 'bg-neutral-400/40 !text-inherit'} auth"
         onclick={e => handleClick(e)}>
     <span class="flex flex-row">
         {#if resolving}

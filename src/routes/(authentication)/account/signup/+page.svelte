@@ -18,7 +18,7 @@
     let joinCode: InputValue = $state("")
 </script>
 
-<form {action} method="POST" class="mt-10 mx-auto w-max max-w-120 dark:bg-green-900 bg-green-200" use:enhance={(opts: any) => {
+<form {action} method="POST" class="mt-10 mx-auto w-max max-w-120 bg-green-900" use:enhance={(opts: any) => {
             loading = true;
             if (nextStage) {
                 opts.formData.set("fname", String(firstName ?? ""))
@@ -40,7 +40,7 @@
                 } else update?.(result);
             };
         }}>
-    <div class="p-5 text-4xl font-bold dark:bg-green-800 bg-green-300">
+    <div class="p-5 text-4xl font-bold bg-green-800">
         Sign up
     </div>
     <div class="p-5 flex flex-col gap-2">
@@ -82,12 +82,12 @@
             </div>
         {/if}
         {#if form?.error}
-            <div class="text-sm dark:text-red-300 text-red-700 max-w-96">
+            <div class="text-sm text-red-300 max-w-96">
                 {form?.error}
             </div>
         {/if}
     </div>
-    <div class="p-5 dark:bg-green-800 bg-green-300">
+    <div class="p-5 bg-green-800">
         <Button type="submit" disabled={loading}>
             {#if loading}Loading...{/if}
             {#if !loading}Sign up{/if}
