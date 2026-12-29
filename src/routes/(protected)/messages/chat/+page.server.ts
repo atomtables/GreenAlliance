@@ -4,17 +4,19 @@ import { Permission, type User } from "$lib/types/types.js";
 export const load = async ({ locals, fetch, depends }) => {
     depends("messages:chats");
 
-    const messagesData = fetch('/api/messages').then((res) => res.json());
+    const messagesData = fetch('/api/messages').then((res) => res.ok ? res.json() : { chats: [], allowedUsers: [], users: {} });
 
     const hasUserListPerm = locals.user?.permissions?.includes(Permission.users) ?? false;
+    const canFetchUserList = hasUserListPerm && locals.configuration.features.userDirectory;
 
     return {
-        chats: messagesData.then((data) => data.chats as Chat[]),
-        // If the user has the "users" permission, they can access the full user list.
+        features: locals.configuration.features,
+        chats: messagesData.then((data) => (data.chats ?? []) as Chat[]),
+        // If the user has the "users" permission and userDirectory is enabled, fetch the full user list.
         // Otherwise, merge allowedUsers (who they can message) with chat participant users
         // (for name resolution in existing chats) from the messages endpoint.
-        users: hasUserListPerm
-            ? fetch('/api/users/list').then((res) => res.json()).then((data) => data.users as User[])
+        users: canFetchUserList
+            ? fetch('/api/users/list').then(async (res) => res.ok ? (await res.json()).users as User[] : [])
             : messagesData.then((data) => {
                 const allowed = (data.allowedUsers || []) as User[];
                 const involved = Object.values(data.users || {}) as User[];

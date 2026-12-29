@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { integer, pgTable, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core';
+import { boolean, integer, pgTable, text, timestamp, uniqueIndex, varchar } from 'drizzle-orm/pg-core';
 import { type Address, type Permission, Role } from '$lib/types/types';
 import * as crypto from 'node:crypto';
 import { json } from './common';
@@ -24,6 +24,7 @@ export const users = pgTable('users', {
     avatar: text('avatar'),
     role: integer('role').$type<Role>().notNull(),
     permissions: json<Permission[]>('permissions').notNull().default(sql`'[]'::jsonb`),
+    permissionsOverride: boolean('permissions_override').notNull().default(false),
     subteam: text('subteam').notNull().references(() => subteams.name).default('All'),
     tosAgreedAt: timestamp('tos_agreed_at', { mode: 'date' }),
 }, (table) => [

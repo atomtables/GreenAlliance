@@ -11,6 +11,7 @@ import {and, count, desc, eq, gt, inArray, ne, notInArray} from "drizzle-orm";
 import {cleanUserFromDatabase} from "$lib/server/auth";
 import {_clients as clients} from "./stream/+server";
 import {_invalidateParticipantCache as invalidateParticipantCache} from "./[chatId]/+server";
+import {applyMessageFeatureSettings} from "$lib/server/configuration";
 
 // Retrieve all chats for a given user.
 export const GET: RequestHandler = async ({ locals }) => {
@@ -80,7 +81,9 @@ export const GET: RequestHandler = async ({ locals }) => {
                 name: chat.name ?? undefined,
                 archived: chat.archived,
                 participantIds,
-                lastMessage: chat.lastMessage ?? undefined,
+                lastMessage: chat.lastMessage
+                    ? applyMessageFeatureSettings(chat.lastMessage, locals.configuration.features)
+                    : undefined,
                 readReceipts: {
                     messageId: chat.readReceipts[0]?.messageId || null,
                     count: (await db.select({ value: count() }).from(messages).where(() => and(

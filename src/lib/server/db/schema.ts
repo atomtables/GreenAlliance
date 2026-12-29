@@ -7,3 +7,4 @@ export { attachments } from './schema/attachments';
 export { files } from './schema/files';
 export { profilePictureTokens } from './schema/profilePictureTokens';
 export { messages, chats, chatParticipants, chatsRelations, chatParticipantsRelations, messagesRelations, messagesReadReceipts, messagesReadReceiptsRelations, messagesReactions, messagesReactionsRelations, messageReports, messageReportsRelations } from './schema/messages';
+export { teamConfiguration } from './schema/configuration';

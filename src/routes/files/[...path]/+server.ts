@@ -70,6 +70,14 @@ export const GET: RequestHandler = async ({ params, locals }) => {
         return new Response(JSON.stringify({ error: "Invalid file path" }), { status: 400 });
     }
 
+    const attachmentsDir = path.resolve(uploadRoot, uploadSubdirs.attachments);
+    if (
+        (absolutePath === attachmentsDir || absolutePath.startsWith(attachmentsDir + path.sep)) &&
+        (!locals.configuration.features.chats || !locals.configuration.features.messageAttachments)
+    ) {
+        return new Response(JSON.stringify({ error: "File not found" }), { status: 404 });
+    }
+
     try {
         const buffer = await fs.readFile(absolutePath);
         const contentType = contentTypeFor(path.extname(absolutePath));
