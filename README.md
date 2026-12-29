@@ -8,6 +8,11 @@ app designed to make the adminstration and organisation of FRC teams just that m
 `npm run build`
 `node -r dotenv/config build/index.js`
 change code.mjs to change the default username (which is **atomtables** with password **password**)
+
+## Shared email
+Configure `EMAIL_IMAP_HOST`, `EMAIL_IMAP_PORT`, `EMAIL_IMAP_SECURE`, `EMAIL_SMTP_HOST`, `EMAIL_SMTP_PORT`, `EMAIL_SMTP_SECURE`, `EMAIL_USER`, and `EMAIL_PASSWORD` in the local `.env` file. `EMAIL_IMAP_SENT_MAILBOX` can override automatic Sent-folder detection. For Gmail, use a dedicated account with IMAP enabled and an app password; Gmail does not allow ordinary account passwords for IMAP/SMTP. Never commit `.env` or real mailbox credentials.
+
+The email page is permission-gated: `email` grants mailbox access, `email_send` grants final sending and review-queue access, `email_request` grants draft/request access, and `email_delete` grants mailbox deletion. Administrators can assign these permissions from the email page.
 ## note:
 - generate and migrate database after finishing the TODO
 - rn the TODO is to create permissions that allow the user to access whatever they should be
