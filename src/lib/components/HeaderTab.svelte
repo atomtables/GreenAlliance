@@ -7,7 +7,7 @@
 
     type HeaderTabProps = {
         href?: string,
-        activeUrl?: string,
+        activeUrl?: string | string[],
         name: string,
         isDropdown?: boolean,
         elements?: {name: string, url: string}[],
@@ -28,11 +28,17 @@
     }: HeaderTabProps = $props();
     let url = $derived(page.url.pathname);
 
+    const matchesActive = (currentUrl: string) => {
+        if (href && (href === "/" ? currentUrl === "/" : currentUrl?.includes(href))) return true;
+        if (Array.isArray(activeUrl)) return activeUrl.some((u) => currentUrl?.includes(u));
+        return Boolean(activeUrl && currentUrl?.includes(activeUrl));
+    };
+
     let dropdownActive = $state(false)
 
-    const hlpr = url => {
+    const hlpr = u => {
         if (href === "/") {
-            return url === href;
+            return u === href;
         }
         return true;
     }
@@ -71,7 +77,7 @@
 
 {#if isDropdown}
     <div
-            class="font-bold text-gray-800 dark:text-gray-300 hover:text-inherit hover:bg-neutral-500/40 active:bg-neutral-400/40 {dropdownActive && '!bg-neutral-400/40 !text-inherit'} cursor-pointer transition-all {((url?.includes(href) || url?.includes(activeUrl)) && hlpr(activeUrl)) && 'current-tab'} {!custom && (showOnAuth ? 'auth' : 'noauth')} {className}">
+            class="font-bold text-gray-800 dark:text-gray-300 hover:text-inherit hover:bg-neutral-500/40 active:bg-neutral-400/40 {dropdownActive && '!bg-neutral-400/40 !text-inherit'} cursor-pointer transition-all {matchesActive(url) && 'current-tab'} {!custom && (showOnAuth ? 'auth' : 'noauth')} {className}">
         <button class="block py-4 px-5 uppercase" onclick={e => (got = true, dropdownActive = !dropdownActive)}>{name}</button>
         {#if dropdownActive}
             <span class="absolute flex flex-col bg-gray-200 dark:bg-gray-800 text-left z-49" transition:slide={{axis: 'y'}}>
@@ -83,7 +89,7 @@
         {/if}
     </div>
 {:else}
-    <button class="block tab uppercase {((url?.includes(href) || url?.includes(activeUrl)) && hlpr(url)) && 'current-tab'} {!custom && (showOnAuth ? 'auth' : 'noauth')} {className}"
+    <button class="block tab uppercase {(matchesActive(url) && hlpr(url)) && 'current-tab'} {!custom && (showOnAuth ? 'auth' : 'noauth')} {className}"
             onclick={e => handleClick()}>
         <span class="flex flex-row space-x-2">
             {#if resolving}

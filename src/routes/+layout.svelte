@@ -109,13 +109,13 @@
         />
         <HeaderTab
             name="Comms"
-            activeUrl="/messages"
+            activeUrl={["/messages", "/email"]}
             showOnAuth
             isDropdown
             elements={[
                 { name: "Messages", url: "/messages/chat" },
                 data.user?.permissions.includes(Permission.message_moderate) && data.user?.role >= Role.mentor && { name: "Message Log", url: "/messages/admin" },
-                data.user?.permissions.some((permission) => [
+                data.user?.permissions.includes(Permission.exist) && data.user?.permissions.some((permission) => [
                     Permission.email,
                     Permission.email_send,
                     Permission.email_request,

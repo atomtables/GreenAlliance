@@ -1,5 +1,5 @@
-import type { RequestHandler } from "@sveltejs/kit";
-import { and, eq, ne, sql } from "drizzle-orm";
+import type { RequestHandler } from "./$types";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { db } from "$lib/server/db";
 import { users } from "$lib/server/db/schema";
 import { Permission, Role } from "$lib/types/types";
@@ -13,6 +13,7 @@ const emailPermissions = [
 ];
 
 export const GET: RequestHandler = async ({ locals }) => {
+    if (!locals.user) return Response.json({ error: "Authentication required" }, { status: 401 });
     if (!isAdministrator(locals.user)) {
         return Response.json({ error: "Insufficient permissions" }, { status: 403 });
     }
@@ -28,6 +29,7 @@ export const GET: RequestHandler = async ({ locals }) => {
                 permissions: true,
             },
             where: ne(users.role, Role.administrator),
+            orderBy: [asc(users.lastName), asc(users.firstName)],
         });
         return Response.json({
             users: records.map((user) => ({
@@ -44,12 +46,14 @@ export const GET: RequestHandler = async ({ locals }) => {
                 },
             })),
         });
-    } catch {
+    } catch (error) {
+        console.error("[GET /api/email/permissions]", error);
         return Response.json({ error: "Unable to load email permissions" }, { status: 500 });
     }
 };
 
 export const PUT: RequestHandler = async ({ locals, request }) => {
+    if (!locals.user) return Response.json({ error: "Authentication required" }, { status: 401 });
     if (!isAdministrator(locals.user)) {
         return Response.json({ error: "Insufficient permissions" }, { status: 403 });
     }
@@ -89,12 +93,13 @@ export const PUT: RequestHandler = async ({ locals, request }) => {
                 FROM jsonb_array_elements(${users.permissions}) AS current_permissions(existing_permission)
                 WHERE existing_permission NOT IN (${permissionJson})
             ) || ${JSON.stringify(granted)}::jsonb`,
-        }).where(and(
+        } as Partial<typeof users.$inferInsert>).where(and(
             eq(users.id, user.id),
             ne(users.role, Role.administrator),
         ));
         return Response.json({ success: true });
-    } catch {
+    } catch (error) {
+        console.error("[PUT /api/email/permissions]", error);
         return Response.json({ error: "Unable to update email permissions" }, { status: 500 });
     }
 };
