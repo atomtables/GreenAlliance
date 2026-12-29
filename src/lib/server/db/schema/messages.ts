@@ -22,7 +22,7 @@ export const messages = pgTable("messages", {
     // was message edited?
     edited: boolean("edited").notNull().default(false),
     // previous message history (in case message was edited) (only for admins)
-    editHistory: json<{content: string, editedAt: string}[]>("edit_history").notNull().default([]),
+    editHistory: json<{content: string, editedAt: string, editedBy?: string}[]>("edit_history").notNull().default([]),
     // was message deleted?
     deleted: boolean("deleted").notNull().default(false),
     // attachments (array of attachment URL tokens)

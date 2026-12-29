@@ -1,11 +1,11 @@
 import { RequiresPermissions } from "$lib/functions/requirePermissions";
 import { checkForBadWords } from "$lib/server/admin/badwords";
-import { getVisibleAnnouncementChannel } from "$lib/server/announcements";
+import { getVisibleAnnouncementChannel, isAnnouncementModerator } from "$lib/server/announcements";
 import { db } from "$lib/server/db";
 import { announcementMetadata, attachments, messages, messagesReactions, users } from "$lib/server/db/schema";
 import { Permission } from "$lib/types/types";
-import type { RequestHandler } from "@sveltejs/kit";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import type { RequestHandler } from "./$types";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 const MAX_COMMENT_LENGTH = 10000;
 const MAX_ATTACHMENT_COUNT = 10;
@@ -40,7 +40,7 @@ export const GET: RequestHandler = async ({ locals, params }) => {
             eq(messages.replyToMessageId, announcement.message.id),
             eq(messages.deleted, false),
         ),
-        orderBy: (table, { asc }) => [asc(table.id)],
+        orderBy: (table) => [sql`${table.id}::bigint ASC`],
         with: { reactions: true },
     });
     const authorIds = [...new Set(comments.map((comment) => comment.author))];
@@ -49,13 +49,14 @@ export const GET: RequestHandler = async ({ locals, params }) => {
             .from(users).where(inArray(users.id, authorIds))
         : [];
     const names = new Map(authorRows.map((user) => [user.id, `${user.firstName} ${user.lastName}`]));
+    const canViewFiles = RequiresPermissions(locals, [Permission.attachment_view]);
     return Response.json({
         comments: comments.map((comment) => ({
             id: comment.id,
             author: comment.author,
             authorName: names.get(comment.author) ?? "Unknown user",
             content: comment.content,
-            attachments: RequiresPermissions(locals, [Permission.attachment_view]) ? comment.attachments : [],
+            attachments: canViewFiles ? comment.attachments : [],
             edited: comment.edited,
             reactions: Object.fromEntries((comment.reactions ?? []).map((reaction) => [reaction.userId, reaction.emoji])),
         })),
@@ -106,7 +107,7 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
         }
     }
 
-    let comment;
+    let comment: typeof messages.$inferSelect;
     try {
         comment = await db.transaction(async (tx) => {
             const inserted = await tx.insert(messages).values({
@@ -164,8 +165,11 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
             eq(messages.deleted, false),
         ),
     });
-    if (!comment || comment.author !== locals.user.id) {
+    if (!comment) {
         return new Response(JSON.stringify({ error: "Comment not found" }), { status: 404 });
+    }
+    if (comment.author !== locals.user.id) {
+        return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });
     }
     if (checkForBadWords(content).length > 0) {
         return new Response(JSON.stringify({ error: "Your comment contains words that are not allowed.", badWords: true }), { status: 400 });
@@ -173,13 +177,14 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
     await db.update(messages).set({
         content,
         edited: true,
-        editHistory: [...(comment.editHistory ?? []), { content: comment.content, editedAt: new Date().toISOString() }],
+        editHistory: [...(comment.editHistory ?? []), { content: comment.content, editedAt: new Date().toISOString(), editedBy: locals.user.id }],
     }).where(eq(messages.id, comment.id));
     return new Response(null, { status: 204 });
 };
 
 export const DELETE: RequestHandler = async ({ locals, params, request }) => {
-    if (!RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS, Permission.announcement_reply]) || !locals.user) {
+    const moderator = isAnnouncementModerator(locals.user);
+    if (!locals.user || (!moderator && !RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS, Permission.announcement_reply]))) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });
     }
     const announcement = await verifyAnnouncement(params.announcementId ?? "", locals.user);
@@ -192,10 +197,17 @@ export const DELETE: RequestHandler = async ({ locals, params, request }) => {
     }
     const commentId = form.get("commentId")?.toString() ?? "";
     const comment = await db.query.messages.findFirst({
-        where: and(eq(messages.id, commentId), eq(messages.replyToMessageId, announcement.message.id)),
+        where: and(
+            eq(messages.id, commentId),
+            eq(messages.replyToMessageId, announcement.message.id),
+            eq(messages.deleted, false),
+        ),
     });
-    if (!comment || comment.author !== locals.user.id || comment.deleted) {
+    if (!comment) {
         return new Response(JSON.stringify({ error: "Comment not found" }), { status: 404 });
+    }
+    if (!moderator && comment.author !== locals.user.id) {
+        return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });
     }
     await db.update(messages).set({ deleted: true }).where(eq(messages.id, comment.id));
     return new Response(null, { status: 204 });

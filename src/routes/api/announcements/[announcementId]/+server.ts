@@ -1,10 +1,10 @@
 import { RequiresPermissions } from "$lib/functions/requirePermissions";
 import { checkForBadWords } from "$lib/server/admin/badwords";
-import { getVisibleAnnouncementChannel } from "$lib/server/announcements";
+import { getVisibleAnnouncementChannel, isAnnouncementModerator } from "$lib/server/announcements";
 import { db } from "$lib/server/db";
-import { announcementMetadata, messages, messagesReactions } from "$lib/server/db/schema";
+import { announcementChannels, announcementMetadata, messages, messagesReactions } from "$lib/server/db/schema";
 import { Permission } from "$lib/types/types";
-import type { RequestHandler } from "@sveltejs/kit";
+import type { RequestHandler } from "./$types";
 import { and, eq } from "drizzle-orm";
 
 const MAX_ANNOUNCEMENT_LENGTH = 10000;
@@ -21,8 +21,8 @@ async function findAnnouncement(messageId: string) {
         .then((rows) => rows[0] ?? null);
 }
 
-async function canModifyAnnouncement(locals: App.Locals, authorId: string) {
-    if (RequiresPermissions(locals, [Permission.ANNOUNCEMENTS_MODERATE])) return true;
+function canModifyAnnouncement(locals: App.Locals, authorId: string): boolean {
+    if (isAnnouncementModerator(locals.user)) return true;
     return locals.user?.id === authorId && RequiresPermissions(locals, [Permission.ANNOUNCEMENTS_CREATE]);
 }
 
@@ -33,9 +33,16 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 
     const found = await findAnnouncement(params.announcementId ?? "");
     if (!found || found.message.deleted) return new Response(JSON.stringify({ error: "Announcement not found" }), { status: 404 });
-    const channel = await getVisibleAnnouncementChannel(found.metadata.channelId, locals.user);
-    if (!channel || !(await canModifyAnnouncement(locals, found.message.author))) {
-        return new Response(JSON.stringify({ error: "Announcement not found" }), { status: 404 });
+
+    const moderator = isAnnouncementModerator(locals.user);
+    const channel = moderator
+        ? await db.query.announcementChannels.findFirst({
+            where: and(eq(announcementChannels.id, found.metadata.channelId), eq(announcementChannels.deleted, false)),
+        })
+        : await getVisibleAnnouncementChannel(found.metadata.channelId, locals.user);
+    if (!channel) return new Response(JSON.stringify({ error: "Announcement not found" }), { status: 404 });
+    if (!canModifyAnnouncement(locals, found.message.author)) {
+        return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });
     }
 
     let form: FormData;
@@ -58,24 +65,30 @@ export const PATCH: RequestHandler = async ({ locals, params, request }) => {
         return new Response(JSON.stringify({ error: "No announcement changes provided" }), { status: 400 });
     }
 
-    if (content !== undefined) {
-        const editHistory = [
-            ...(found.message.editHistory ?? []),
-            { content: found.message.content, editedAt: new Date().toISOString() },
-        ];
-        await db.update(messages).set({
-            content,
-            edited: true,
-            editHistory,
-        }).where(eq(messages.id, found.message.id));
-        await db.update(announcementMetadata).set({
-            lastEditedBy: locals.user.id,
-        }).where(eq(announcementMetadata.messageId, found.message.id));
-    }
-    if (commentsEnabled !== undefined) {
-        await db.update(announcementMetadata).set({ commentsEnabled })
-            .where(eq(announcementMetadata.messageId, found.message.id));
-    }
+    await db.transaction(async (tx) => {
+        if (content !== undefined) {
+            const editHistory = [
+                ...(found.message.editHistory ?? []),
+                {
+                    content: found.message.content,
+                    editedAt: new Date().toISOString(),
+                    editedBy: locals.user!.id,
+                },
+            ];
+            await tx.update(messages).set({
+                content,
+                edited: true,
+                editHistory,
+            }).where(eq(messages.id, found.message.id));
+            await tx.update(announcementMetadata).set({
+                lastEditedBy: locals.user!.id,
+            }).where(eq(announcementMetadata.messageId, found.message.id));
+        }
+        if (commentsEnabled !== undefined) {
+            await tx.update(announcementMetadata).set({ commentsEnabled })
+                .where(eq(announcementMetadata.messageId, found.message.id));
+        }
+    });
     return new Response(null, { status: 204 });
 };
 
@@ -85,10 +98,18 @@ export const DELETE: RequestHandler = async ({ locals, params }) => {
     }
     const found = await findAnnouncement(params.announcementId ?? "");
     if (!found || found.message.deleted) return new Response(JSON.stringify({ error: "Announcement not found" }), { status: 404 });
-    const channel = await getVisibleAnnouncementChannel(found.metadata.channelId, locals.user);
-    if (!channel || !(await canModifyAnnouncement(locals, found.message.author))) {
-        return new Response(JSON.stringify({ error: "Announcement not found" }), { status: 404 });
+
+    const moderator = isAnnouncementModerator(locals.user);
+    const channel = moderator
+        ? await db.query.announcementChannels.findFirst({
+            where: and(eq(announcementChannels.id, found.metadata.channelId), eq(announcementChannels.deleted, false)),
+        })
+        : await getVisibleAnnouncementChannel(found.metadata.channelId, locals.user);
+    if (!channel) return new Response(JSON.stringify({ error: "Announcement not found" }), { status: 404 });
+    if (!canModifyAnnouncement(locals, found.message.author)) {
+        return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });
     }
+
     await db.update(messages).set({ deleted: true }).where(eq(messages.id, found.message.id));
     return new Response(null, { status: 204 });
 };

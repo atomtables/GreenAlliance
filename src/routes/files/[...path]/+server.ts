@@ -9,7 +9,8 @@ import {
     profilePictureTokens,
 } from "$lib/server/db/schema";
 import { RequiresPermissions } from "$lib/functions/requirePermissions";
-import { canViewAnnouncementChannel } from "$lib/server/announcements";
+import { hasAdminAccess } from "$lib/server/admin/access";
+import { canViewAnnouncementChannel, isAnnouncementModerator } from "$lib/server/announcements";
 import { Permission } from "$lib/types/types";
 import { and, eq } from "drizzle-orm";
 import { buildFileUrl, resolveSafePath, uploadPublicAccess, uploadRoot, uploadSubdirs } from "$lib/server/upload";
@@ -87,44 +88,58 @@ export const GET: RequestHandler = async ({ params, locals }) => {
             const message = await db.query.messages.findFirst({
                 where: eq(messages.id, record.messageId),
             });
-            if (!message || message.deleted) {
+            if (!message) {
                 return new Response(JSON.stringify({ error: "File not found" }), { status: 404 });
             }
 
             let announcementId = message.id;
+            let parentDeleted = false;
             if (message.replyToMessageId) {
                 announcementId = message.replyToMessageId;
                 const parent = await db.query.messages.findFirst({
                     where: eq(messages.id, announcementId),
                 });
-                if (!parent || parent.deleted) {
+                if (!parent) {
                     return new Response(JSON.stringify({ error: "File not found" }), { status: 404 });
                 }
+                parentDeleted = parent.deleted;
             }
             const metadata = await db.query.announcementMetadata.findFirst({
                 where: eq(announcementMetadata.messageId, announcementId),
             });
             if (metadata) {
-                const channel = await db.query.announcementChannels.findFirst({
-                    where: and(
-                        eq(announcementChannels.id, metadata.channelId),
-                        eq(announcementChannels.deleted, false),
-                    ),
-                });
-                if (!channel
-                    || !RequiresPermissions(locals, [Permission.ANNOUNCEMENTS])
-                    || !canViewAnnouncementChannel(channel, locals.user)) {
+                const moderator = isAnnouncementModerator(locals.user);
+                if ((message.deleted || parentDeleted) && !moderator) {
                     return new Response(JSON.stringify({ error: "File not found" }), { status: 404 });
                 }
+                if (!moderator) {
+                    const channel = await db.query.announcementChannels.findFirst({
+                        where: and(
+                            eq(announcementChannels.id, metadata.channelId),
+                            eq(announcementChannels.deleted, false),
+                        ),
+                    });
+                    if (!channel
+                        || !RequiresPermissions(locals, [Permission.ANNOUNCEMENTS])
+                        || !canViewAnnouncementChannel(channel, locals.user)) {
+                        return new Response(JSON.stringify({ error: "File not found" }), { status: 404 });
+                    }
+                }
             } else {
-                const isParticipant = await db.query.chatParticipants.findFirst({
-                    where: and(
-                        eq(chatParticipants.chatId, message.chatId),
-                        eq(chatParticipants.userId, locals.user.id),
-                    ),
-                });
-                if (!isParticipant || !RequiresPermissions(locals, [Permission.message])) {
+                const chatAdmin = hasAdminAccess(locals.user);
+                if (message.deleted && !chatAdmin) {
                     return new Response(JSON.stringify({ error: "File not found" }), { status: 404 });
+                }
+                if (!chatAdmin) {
+                    const isParticipant = await db.query.chatParticipants.findFirst({
+                        where: and(
+                            eq(chatParticipants.chatId, message.chatId),
+                            eq(chatParticipants.userId, locals.user.id),
+                        ),
+                    });
+                    if (!isParticipant || !RequiresPermissions(locals, [Permission.message])) {
+                        return new Response(JSON.stringify({ error: "File not found" }), { status: 404 });
+                    }
                 }
             }
         }

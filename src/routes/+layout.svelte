@@ -116,6 +116,7 @@
                 { name: "Messages", url: "/messages/chat" },
                 data.user?.permissions.includes(Permission.message_moderate) && data.user?.role >= Role.mentor && { name: "Message Log", url: "/messages/admin" },
                 data.user?.permissions.includes(Permission.ANNOUNCEMENTS) && { name: "Announcements", url: "/messages/announcements" },
+                data.user?.permissions.includes(Permission.ANNOUNCEMENTS) && data.user?.permissions.includes(Permission.ANNOUNCEMENTS_MODERATE) && { name: "Announcement Log", url: "/messages/announcements/admin" },
             ].filter(v=>v)}
         />
         </div>

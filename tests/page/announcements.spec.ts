@@ -22,10 +22,10 @@ let channelChatId = "";
 let announcementId = "";
 const channelName = `Announcement toggle ${Date.now()}`;
 
-async function signinRequest(request: any) {
+async function signinRequest(request: any, baseURL: string | undefined) {
     const response = await request.post("/api/users/signin", {
         headers: {
-            Origin: "http://localhost:4173",
+            ...(baseURL ? { Origin: baseURL } : {}),
             "Content-Type": "application/x-www-form-urlencoded",
         },
         data: new URLSearchParams({
@@ -37,21 +37,21 @@ async function signinRequest(request: any) {
 }
 
 test.describe("Announcement comments toggle UI (isolated)", () => {
-    test.beforeAll(async ({ request }) => {
+    test.beforeAll(async ({ request, baseURL }) => {
         const [moderator] = await db.select({ permissions: users.permissions })
             .from(users).where(eq(users.username, process.env.MOD_USER!));
         originalPermissions = [...(moderator?.permissions ?? [])];
         await setAllUserPermissions(process.env.MOD_USER!, permissions);
-        await signinRequest(request);
+        await signinRequest(request, baseURL);
         const channelResponse = await request.post("/api/announcements/channels", {
-            headers: { Origin: "http://localhost:4173" },
+            headers: baseURL ? { Origin: baseURL } : undefined,
             multipart: { name: channelName },
         });
         if (!channelResponse.ok()) throw new Error("Could not create channel for announcement UI test");
         const channel = await channelResponse.json();
         channelId = channel.channel.id;
         const postResponse = await request.post("/api/announcements", {
-            headers: { Origin: "http://localhost:4173" },
+            headers: baseURL ? { Origin: baseURL } : undefined,
             multipart: { channelId, content: "Comments are enabled by default" },
         });
         if (!postResponse.ok()) throw new Error("Could not create announcement for UI test");
@@ -77,12 +77,13 @@ test.describe("Announcement comments toggle UI (isolated)", () => {
 
     test("toggles comments off and back on for the announcement author", async ({ page }) => {
         await signinPage(page, process.env.MOD_USER, process.env.MOD_PASS);
+        await page.waitForURL((url) => !url.pathname.includes("/account/signin"));
         await page.goto("/messages/announcements");
         await page.getByRole("button", { name: channelName }).click();
         await expect(page.getByText("Comments are enabled by default")).toBeVisible();
 
         await page.getByRole("button", { name: "Turn comments off" }).click();
-        await expect(page.getByText("Comments are off")).toBeVisible();
+        await expect(page.getByText("New comments are off")).toBeVisible();
         const readCommentsEnabled = async () => page.evaluate(async (id) => {
             const response = await fetch(`/api/announcements/${id}/comments`);
             return (await response.json()).commentsEnabled;

@@ -1,31 +1,31 @@
 import { RequiresPermissions } from "$lib/functions/requirePermissions";
+import { canViewAnnouncementChannel } from "$lib/server/announcements";
 import { db } from "$lib/server/db";
 import { announcementChannels, chats, subteams, users } from "$lib/server/db/schema";
 import { Permission, Role } from "$lib/types/types";
-import type { RequestHandler } from "@sveltejs/kit";
-import { inArray } from "drizzle-orm";
+import type { RequestHandler } from "./$types";
+import { and, eq, inArray } from "drizzle-orm";
 
 const parseList = (value: FormDataEntryValue | null) =>
     value?.toString().split(",").map((item) => item.trim()).filter(Boolean) ?? [];
 
 export const GET: RequestHandler = async ({ locals }) => {
-    if (!RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS])) {
+    if (!RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS]) || !locals.user) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });
     }
-    if (!locals.user) return new Response(null, { status: 401 });
 
     const rows = await db.query.announcementChannels.findMany({
         where: (channels, { eq }) => eq(channels.deleted, false),
     });
-    const visible = rows.filter((channel) => {
-        const restricted = channel.userIds.length > 0 || channel.subteams.length > 0 || channel.roles.length > 0;
-        return !restricted
-            || channel.userIds.includes(locals.user!.id)
-            || channel.subteams.includes(locals.user!.subteam)
-            || channel.roles.includes(locals.user!.role);
-    });
+    const visible = rows.filter((channel) => canViewAnnouncementChannel(channel, locals.user!));
     return new Response(JSON.stringify({
-        channels: visible.map(({ id, name }) => ({ id, name })),
+        channels: visible.map(({ id, name, userIds, subteams: st, roles }) => ({
+            id,
+            name,
+            userIds,
+            subteams: st,
+            roles,
+        })),
     }), { status: 200 });
 };
 
@@ -44,7 +44,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
     const name = form.get("name")?.toString().trim() ?? "";
     const userIds = [...new Set(parseList(form.get("userIds")))];
     const channelSubteams = [...new Set(parseList(form.get("subteams")))];
-    const roleValues = [...new Set(parseList(form.get("roles")))].map(Number);
+    const roleValues = [...new Set(parseList(form.get("roles")).map(Number))];
     const validRoles = new Set(Object.values(Role).filter((value): value is number => typeof value === "number"));
 
     if (!name || name.length > 120) {
@@ -88,4 +88,22 @@ export const POST: RequestHandler = async ({ locals, request }) => {
         console.error(`${request.url}: Error creating announcement channel:`, error);
         return new Response(JSON.stringify({ error: "Internal server error" }), { status: 500 });
     }
+};
+
+export const DELETE: RequestHandler = async ({ locals, url }) => {
+    if (!RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS, Permission.ANNOUNCEMENTS_MODERATE]) || !locals.user) {
+        return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });
+    }
+    const channelId = url.searchParams.get("channelId") ?? "";
+    if (!channelId) {
+        return new Response(JSON.stringify({ error: "Channel ID is required" }), { status: 400 });
+    }
+    const [updated] = await db.update(announcementChannels)
+        .set({ deleted: true })
+        .where(and(eq(announcementChannels.id, channelId), eq(announcementChannels.deleted, false)))
+        .returning({ id: announcementChannels.id });
+    if (!updated) {
+        return new Response(JSON.stringify({ error: "Announcement channel not found" }), { status: 404 });
+    }
+    return new Response(null, { status: 204 });
 };

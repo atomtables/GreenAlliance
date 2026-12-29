@@ -4,8 +4,8 @@ import { db } from "$lib/server/db";
 import { announcementChannels, announcementMetadata, attachments, messages, messagesReactions, users } from "$lib/server/db/schema";
 import { canViewAnnouncementChannel } from "$lib/server/announcements";
 import { Permission } from "$lib/types/types";
-import type { RequestHandler } from "@sveltejs/kit";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import type { RequestHandler } from "./$types";
+import { and, count, eq, inArray, isNull } from "drizzle-orm";
 
 const MAX_ANNOUNCEMENT_LENGTH = 10000;
 const MAX_ATTACHMENT_COUNT = 10;
@@ -45,10 +45,29 @@ export const GET: RequestHandler = async ({ locals }) => {
         values[reaction.userId] = reaction.emoji;
         reactionsByMessage.set(reaction.messageId, values);
     }
+
+    const canViewFiles = RequiresPermissions(locals, [Permission.attachment_view]);
+    const allAttachmentUrls = canViewFiles
+        ? [...new Set(rows.flatMap(({ message }) => message.attachments ?? []))]
+        : [];
+    const attachmentRows = allAttachmentUrls.length > 0
+        ? await db.select({ url: attachments.url, filename: attachments.filename })
+            .from(attachments).where(inArray(attachments.url, allAttachmentUrls))
+        : [];
+    const attachmentNameByUrl = new Map(attachmentRows.map((a) => [a.url, a.filename]));
+
+    const commentCounts = messageIds.length > 0
+        ? await db.select({ parentId: messages.replyToMessageId, total: count() })
+            .from(messages)
+            .where(and(inArray(messages.replyToMessageId, messageIds), eq(messages.deleted, false)))
+            .groupBy(messages.replyToMessageId)
+        : [];
+    const commentCountById = new Map(commentCounts.map((c) => [c.parentId, Number(c.total)]));
+
     const channelById = new Map(visibleChannels.map((channel) => [channel.id, channel]));
 
     return Response.json({
-        channels: visibleChannels.map(({ id, name }) => ({ id, name })),
+        channels: visibleChannels.map(({ id, name, userIds, subteams, roles }) => ({ id, name, userIds, subteams, roles })),
         announcements: rows.map(({ metadata, message }) => ({
             id: message.id,
             channelId: metadata.channelId,
@@ -56,9 +75,16 @@ export const GET: RequestHandler = async ({ locals }) => {
             author: message.author,
             authorName: names.get(message.author) ?? "Unknown user",
             content: message.content,
-            attachments: RequiresPermissions(locals, [Permission.attachment_view]) ? message.attachments : [],
+            attachments: canViewFiles ? message.attachments : [],
+            attachmentMeta: canViewFiles
+                ? (message.attachments ?? []).map((url) => ({
+                    url,
+                    filename: attachmentNameByUrl.get(url) ?? url.split("/").pop() ?? "attachment",
+                }))
+                : [],
             edited: message.edited,
             commentsEnabled: metadata.commentsEnabled,
+            commentCount: commentCountById.get(message.id) ?? 0,
             lastEditedBy: metadata.lastEditedBy,
             editorName: metadata.lastEditedBy ? names.get(metadata.lastEditedBy) ?? "Unknown user" : null,
             reactions: reactionsByMessage.get(message.id) ?? {},

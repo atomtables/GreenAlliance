@@ -8,6 +8,7 @@ import {and, count, desc, eq, gt, inArray, type InferInsertModel, isNull, ne, sq
 import {_clients as clients} from "../stream/+server";
 import {messagesReactions, messagesReadReceipts} from "$lib/server/db/schema/messages";
 import {checkForBadWords} from "$lib/server/admin/badwords";
+import {isAnnouncementChatId} from "$lib/server/announcements";
 
 const MAX_MESSAGE_LENGTH = 10000;
 
@@ -46,6 +47,13 @@ function notifyParticipants(participantIds: string[], senderId: string, eventNam
 export const HEAD: RequestHandler = async ({ request, params, locals }) => {
     if (!RequiresPermissions(locals, [Permission.message])) {
         return new Response(null, { status: 401 });
+    }
+    if (await isAnnouncementChatId(params.chatId ?? "")) {
+        return new Response(null, { status: 404 });
+    }
+    const headParticipants = await getChatParticipantIds(params.chatId ?? "");
+    if (!locals.user || !headParticipants.includes(locals.user.id)) {
+        return new Response(null, { status: 403 });
     }
     let messageId = new URL(request.url).searchParams.get("messageId");
     if (!messageId) {
@@ -95,6 +103,13 @@ export const HEAD: RequestHandler = async ({ request, params, locals }) => {
 export const GET: RequestHandler = async ({ request, params, locals }) => {
     if (!RequiresPermissions(locals, [Permission.message])) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 401 });
+    }
+    if (await isAnnouncementChatId(params.chatId ?? "")) {
+        return new Response(JSON.stringify({ error: "Chat not found" }), { status: 404 });
+    }
+    const getParticipants = await getChatParticipantIds(params.chatId ?? "");
+    if (!locals.user || !getParticipants.includes(locals.user.id)) {
+        return new Response(JSON.stringify({ error: "You are not a participant in this chat" }), { status: 403 });
     }
 
     const search = new URL(request.url).searchParams;
@@ -154,6 +169,9 @@ export const GET: RequestHandler = async ({ request, params, locals }) => {
 export const POST: RequestHandler = async ({ request, locals, params }) => {
     if (!RequiresPermissions(locals, [Permission.message, Permission.message_send]) || !locals.user) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 401 });
+    }
+    if (await isAnnouncementChatId(params.chatId ?? "")) {
+        return new Response(JSON.stringify({ error: "Chat not found" }), { status: 404 });
     }
 
     let formData: FormData;
@@ -287,6 +305,9 @@ export const DELETE: RequestHandler = async ({ request, locals, params }) => {
     if (!RequiresPermissions(locals, [Permission.message, Permission.message_send])) {
         return new Response(JSON.stringify({error: "Insufficient permissions"}), {status: 403});
     }
+    if (await isAnnouncementChatId(params.chatId ?? "")) {
+        return new Response(JSON.stringify({ error: "Chat not found" }), { status: 404 });
+    }
 
     let formData = await request.formData();
     let messageId = formData.get("messageId") as string;
@@ -351,6 +372,9 @@ export const PATCH: RequestHandler = async ({ request, locals, params }) => {
 
     if (!RequiresPermissions(locals, [Permission.message, Permission.message_send]) || locals.user == null) {
         return new Response(JSON.stringify({error: "Insufficient permissions"}), {status: 403});
+    }
+    if (await isAnnouncementChatId(params.chatId ?? "")) {
+        return new Response(JSON.stringify({ error: "Chat not found" }), { status: 404 });
     }
 
     let formData = await request.formData();
@@ -434,6 +458,13 @@ export const PATCH: RequestHandler = async ({ request, locals, params }) => {
 export const PUT: RequestHandler = async ({ request, locals, params }) => {
     if (!RequiresPermissions(locals, [Permission.message, Permission.message_send])) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 401 });
+    }
+    if (await isAnnouncementChatId(params.chatId ?? "")) {
+        return new Response(JSON.stringify({ error: "Chat not found" }), { status: 404 });
+    }
+    const reactCheckParticipants = await getChatParticipantIds(params.chatId ?? "");
+    if (!locals.user || !reactCheckParticipants.includes(locals.user.id)) {
+        return new Response(JSON.stringify({ error: "You are not a participant in this chat" }), { status: 403 });
     }
 
     let formData = await request.formData();

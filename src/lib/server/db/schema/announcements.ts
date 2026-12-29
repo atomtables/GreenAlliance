@@ -1,7 +1,7 @@
 // this stores announcements, since these are made
 // by trusted users these can be stored with less security lmao
 
-import { pgTable, text, timestamp, varchar, boolean, index, integer } from 'drizzle-orm/pg-core';
+import { pgTable, text, timestamp, varchar, boolean, index } from 'drizzle-orm/pg-core';
 import { users } from './users';
 import { json } from './common';
 import { Snowflake } from '$lib/functions/Snowflake';

@@ -17,7 +17,8 @@ const MAX_ATTACHMENT_SIZE = 25 * 1024 * 1024;
 
 export const POST: RequestHandler = async ({ request, locals }) => {
     const canUploadInMessaging = RequiresPermissions(locals, [Permission.exist, Permission.message, Permission.attachment_upload]);
-    const canUploadInAnnouncements = RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS, Permission.attachment_upload]);
+    const canUploadInAnnouncements = RequiresPermissions(locals, [Permission.exist, Permission.ANNOUNCEMENTS, Permission.attachment_upload])
+        && (RequiresPermissions(locals, [Permission.ANNOUNCEMENTS_CREATE]) || RequiresPermissions(locals, [Permission.announcement_reply]));
     if (!canUploadInMessaging && !canUploadInAnnouncements) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 403 });
     }

@@ -1,9 +1,9 @@
 import { hasAdminAccess } from "$lib/server/admin/access";
 import { db } from "$lib/server/db";
-import { messages, chats, chatParticipants, users } from "$lib/server/db/schema";
+import { messages, chats, chatParticipants, users, announcementChannels } from "$lib/server/db/schema";
 import { normaliseMessageFromDatabase, type Message } from "$lib/types/messages";
 import type { RequestHandler } from "@sveltejs/kit";
-import { and, eq, ne, like, desc, asc, sql, inArray, lt, gt, count } from "drizzle-orm";
+import { and, eq, ne, like, desc, asc, sql, inArray, notInArray, lt, gt, count } from "drizzle-orm";
 import { snowflakeToDate } from "$lib/functions/Snowflake";
 import { cleanUserFromDatabase } from "$lib/server/auth";
 
@@ -28,6 +28,8 @@ export const GET: RequestHandler = async ({ locals, url }) => {
     const sortDir = search.get("sort") === "asc" ? "asc" : "desc";
 
     const conditions: any[] = [];
+    const announcementChatIds = (await db.select({ chatId: announcementChannels.chatId }).from(announcementChannels)).map((c) => c.chatId);
+    if (announcementChatIds.length > 0) conditions.push(notInArray(messages.chatId, announcementChatIds));
 
     if (authorId) conditions.push(eq(messages.author, authorId));
     if (chatId) conditions.push(eq(messages.chatId, chatId));
@@ -105,12 +107,17 @@ export const DELETE: RequestHandler = async ({ locals, request }) => {
         return new Response(JSON.stringify({ error: "No message IDs provided" }), { status: 400 });
     }
 
+    const announcementChatIds = (await db.select({ chatId: announcementChannels.chatId }).from(announcementChannels)).map((c) => c.chatId);
+    const deleteFilter = announcementChatIds.length > 0
+        ? and(inArray(messages.id, body.messageIds), notInArray(messages.chatId, announcementChatIds))
+        : inArray(messages.id, body.messageIds);
+
     if (body.permanent) {
-        await db.delete(messages).where(inArray(messages.id, body.messageIds));
+        await db.delete(messages).where(deleteFilter);
     } else {
         await db.update(messages)
             .set({ deleted: true } as typeof messages.$inferSelect)
-            .where(inArray(messages.id, body.messageIds));
+            .where(deleteFilter);
     }
 
     return new Response(JSON.stringify({ success: true, count: body.messageIds.length }), { status: 200 });
