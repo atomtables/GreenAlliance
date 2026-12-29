@@ -69,34 +69,48 @@ export function permissionsForNewUser(
     return configuration.permissionDefaults[permissionDefaultKey(subteam, role)] ?? defaultPermissions;
 }
 
-export function featureForPath(path: string): FeatureKey | null {
-    path = path.replace(/\/+$/, "") || "/";
+export function featureForPath(rawPath: string): FeatureKey | null {
+    let decoded = rawPath;
+    try {
+        decoded = decodeURIComponent(rawPath);
+    } catch {
+        // Keep rawPath if percent-encoding is malformed
+    }
+    const normalized = decoded.replace(/\/+/g, "/").replace(/\/+$/, "") || "/";
+    const path = normalized.split("/").filter((s) => s !== ".").reduce<string[]>((acc, seg) => {
+        if (seg === "..") acc.pop();
+        else if (seg) acc.push(seg);
+        return acc;
+    }, []).join("/");
+    const clean = path ? `/${path}` : "/";
     if (
-        path === "/messages/chat" ||
-        path === "/messages/admin" ||
-        path === "/api/messages" ||
-        path.startsWith("/api/messages/")
+        clean === "/messages/chat" ||
+        clean.startsWith("/messages/chat/") ||
+        clean === "/messages/admin" ||
+        clean.startsWith("/messages/admin/") ||
+        clean === "/api/messages" ||
+        clean.startsWith("/api/messages/")
     ) {
         return "chats";
     }
     if (
-        path === "/meetings" ||
-        path.startsWith("/meetings/") ||
-        path === "/api/meetings" ||
-        path.startsWith("/api/meetings/") ||
-        path === "/api/meetingAttendees" ||
-        path.startsWith("/api/meetingAttendees/") ||
-        path === "/api/calendar.ics"
+        clean === "/meetings" ||
+        clean.startsWith("/meetings/") ||
+        clean === "/api/meetings" ||
+        clean.startsWith("/api/meetings/") ||
+        clean === "/api/meetingAttendees" ||
+        clean.startsWith("/api/meetingAttendees/") ||
+        clean === "/api/calendar.ics"
     ) {
         return "calendar";
     }
-    if (path === "/users" || path === "/api/users/list" || path.startsWith("/api/users/list/")) {
+    if (clean === "/users" || clean === "/api/users/list" || clean.startsWith("/api/users/list/")) {
         return "userDirectory";
     }
-    if (path === "/account/signup") {
+    if (clean === "/account/signup") {
         return "registration";
     }
-    if (path === "/upload/attachments" || path.startsWith("/files/attachments/")) {
+    if (clean === "/upload/attachments" || clean.startsWith("/files/attachments/")) {
         return "messageAttachments";
     }
     return null;
@@ -108,6 +122,7 @@ export function isFeatureEnabled(configuration: TeamConfiguration, key: FeatureK
 
 export function isFeatureEnabledForPath(path: string, configuration: TeamConfiguration): boolean {
     const feature = featureForPath(path);
+    if (feature === "messageAttachments" && !configuration.features.chats) return false;
     return feature === null || isFeatureEnabled(configuration, feature);
 }
 

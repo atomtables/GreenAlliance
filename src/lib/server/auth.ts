@@ -46,7 +46,7 @@ export function cleanUserFromDatabase(user: typeof table.users.$inferSelect): Us
 		avatar: typeof user.avatar === "string" ? user.avatar : user.avatar ? String(user.avatar) : "",
 		role: user.role,
 		permissions: user.permissions ?? [],
-		permissionsOverride: user.permissionsOverride,
+		permissionsOverride: Boolean(user.permissionsOverride),
 		subteam: user.subteam,
 		tosAgreedAt: user.tosAgreedAt instanceof Date ? user.tosAgreedAt.getTime() : user.tosAgreedAt ? Number(user.tosAgreedAt) : null,
 	};

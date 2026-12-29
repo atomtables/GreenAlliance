@@ -203,6 +203,7 @@
             }
         });
         source.addEventListener("message-reacted", async (ev) => {
+            if (!data.features.messageReactions) return;
             console.log("[SSE:message-reacted]", ev.data);
             const { messageId, chatId, reactions } = JSON.parse(ev.data);
             if (messages[chatId]) {

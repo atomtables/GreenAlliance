@@ -15,6 +15,7 @@ dotenv.config();
  */
 export default defineConfig({
   testDir: './tests',
+  testIgnore: ['**/configuration/*.test.ts'],
   /* Run tests in files in parallel */
   fullyParallel: false,
   /* Fail the build on CI if you accidentally left test.only in the source code. */

@@ -14,6 +14,9 @@ import {
 import fs from "node:fs/promises";
 
 export const POST: RequestHandler = async ({ request, locals }) => {
+    if (!locals.configuration.features.chats || !locals.configuration.features.messageAttachments) {
+        return new Response(JSON.stringify({ error: "Message attachments are disabled" }), { status: 404 });
+    }
     if (!RequiresPermissions(locals, [Permission.message])) {
         return new Response(JSON.stringify({ error: "Insufficient permissions" }), { status: 401 });
     }

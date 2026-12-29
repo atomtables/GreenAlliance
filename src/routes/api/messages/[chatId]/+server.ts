@@ -409,7 +409,8 @@ export const PATCH: RequestHandler = async ({ request, locals, params }) => {
 
     // notify only chat participants
     const editParticipantIds = await getChatParticipantIds(params.chatId!);
-    notifyParticipants(editParticipantIds, locals.user!.id, "message-edited", JSON.stringify({ message: newMessage }));
+    const safeEditedMessage = applyMessageFeatureSettings(newMessage, locals.configuration.features);
+    notifyParticipants(editParticipantIds, locals.user!.id, "message-edited", JSON.stringify({ message: safeEditedMessage }));
 
     const response = new Response(null, { status: 204 });
     return response;

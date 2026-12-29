@@ -11,6 +11,9 @@ const handleAuth: Handle = async ({ event, resolve }) => {
 	const configuration = await getTeamConfiguration();
 	event.locals.configuration = configuration;
 	if (!isFeatureEnabledForPath(event.url.pathname, configuration)) {
+		if (isApi || event.url.pathname.startsWith('/upload/') || event.url.pathname.startsWith('/files/')) {
+			return Response.json({ error: 'Not Found' }, { status: 404 });
+		}
 		return new Response('Not Found', { status: 404 });
 	}
 	const sessionToken = event.cookies.get(auth.sessionCookieName);

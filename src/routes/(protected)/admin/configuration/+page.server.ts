@@ -1,12 +1,13 @@
 import { error } from "@sveltejs/kit";
-import { asc, eq } from "drizzle-orm";
+import { asc } from "drizzle-orm";
+import type { PageServerLoad } from "./$types";
 import { db } from "$lib/server/db";
 import { subteams, users } from "$lib/server/db/schema";
 import { cleanUserFromDatabase } from "$lib/server/auth";
 import { allPermissions, normalizeTeamConfiguration } from "$lib/server/configuration";
 import { Role } from "$lib/types/types";
 
-export const load = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals }) => {
     if (locals.user?.role !== Role.administrator) error(404, "Not Found");
     const [teamSubteams, teamUsers] = await Promise.all([
         db.select().from(subteams).orderBy(asc(subteams.name)),

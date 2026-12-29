@@ -3,7 +3,7 @@
     import Input from "$lib/components/Input.svelte";
 
     let loading = $state(false);
-    let { form } = $props();
+    let { form, data } = $props();
 </script>
 
 <div class="pt-24">
@@ -27,9 +27,11 @@
             <div class="text-sm">
                 Forgot your password? <a href="/account/reset_password" class="underline">Reset it</a>
             </div>
-            <div class="text-sm pt-2">
-                Don't have an account? <a href="/account/signup" class="underline">Create an account!</a>
-            </div>
+            {#if data?.configuration?.features?.registration !== false}
+                <div class="text-sm pt-2">
+                    Don't have an account? <a href="/account/signup" class="underline">Create an account!</a>
+                </div>
+            {/if}
         </div>
     </div>
 </form>
