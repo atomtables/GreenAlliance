@@ -1,5 +1,5 @@
-import type { RequestHandler } from "@sveltejs/kit";
-import { and, eq } from "drizzle-orm";
+import type { RequestHandler } from "./$types";
+import { and, desc, eq } from "drizzle-orm";
 import { db } from "$lib/server/db";
 import { scoutingForms, scoutingSubmissions, users } from "$lib/server/db/schema";
 import { canModerateScouting, requireScoutingPermission, scoutingId, validEventKey, validTeamNumber } from "$lib/server/scouting";
@@ -31,7 +31,8 @@ export const GET: RequestHandler = async ({ locals, url }) => {
         authorLastName: users.lastName,
     }).from(scoutingSubmissions)
         .leftJoin(users, eq(scoutingSubmissions.authorId, users.id))
-        .where(clauses.length ? and(...clauses) : undefined);
+        .where(clauses.length ? and(...clauses) : undefined)
+        .orderBy(desc(scoutingSubmissions.createdAt));
     return Response.json(rows.map(({ submission, ...author }) => ({ ...submission, author })));
 };
 
@@ -54,29 +55,37 @@ export const POST: RequestHandler = async ({ locals, request }) => {
     if (answerKeys.some((key) => !questions.some((question) => question.id === key))) {
         return Response.json({ error: "Submission contains an unknown form field" }, { status: 400 });
     }
+    const cleanAnswers: Record<string, string> = {};
     for (const question of questions) {
         const answer = body.answers[question.id];
-        if (question.required && (answer === undefined || answer === "" || (Array.isArray(answer) && !answer.length))) {
+        if (question.required && (answer === undefined || answer === "" || (typeof answer === "string" && !answer.trim()))) {
             return Response.json({ error: `${question.label} is required` }, { status: 400 });
         }
-        if (answer === undefined) continue;
+        if (answer === undefined || answer === "") continue;
         if (typeof answer !== "string" || answer.length > 10000) {
             return Response.json({ error: `Invalid response for ${question.label}` }, { status: 400 });
         }
         if (["choice", "dropdown"].includes(question.type) && !question.options?.includes(answer)) {
             return Response.json({ error: `Invalid response for ${question.label}` }, { status: 400 });
         }
-        if (question.type === "image" && answer && !/^\/api\/scouting\/media\/[0-9a-f-]{36}$/i.test(answer)) {
+        if (question.type === "image" && !/^\/api\/scouting\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(answer)) {
             return Response.json({ error: `Invalid image for ${question.label}` }, { status: 400 });
         }
+        cleanAnswers[question.id] = answer;
     }
 
-    const [existing] = await db.select({ id: scoutingSubmissions.id }).from(scoutingSubmissions)
+    const [existing] = await db.select({ id: scoutingSubmissions.id, authorId: scoutingSubmissions.authorId })
+        .from(scoutingSubmissions)
         .where(eq(scoutingSubmissions.id, body.id));
-    if (existing) return Response.json({ success: true, id: body.id }, { status: 200 });
+    if (existing) {
+        if (existing.authorId !== locals.user!.id) {
+            return Response.json({ error: "Submission ID already exists" }, { status: 409 });
+        }
+        return Response.json({ success: true, id: body.id }, { status: 200 });
+    }
     const [submission] = await db.insert(scoutingSubmissions).values({
         id: body.id, formId: body.formId, eventKey: body.eventKey,
-        teamNumber: body.teamNumber, authorId: locals.user!.id, answers: body.answers,
+        teamNumber: body.teamNumber, authorId: locals.user!.id, answers: cleanAnswers,
     } as typeof scoutingSubmissions.$inferInsert).returning({ id: scoutingSubmissions.id });
     return Response.json({ success: true, id: submission.id }, { status: 201 });
 };
@@ -87,7 +96,8 @@ export const DELETE: RequestHandler = async ({ locals, url }) => {
     const id = url.searchParams.get("id");
     if (!scoutingId(id)) return Response.json({ error: "Invalid submission id" }, { status: 400 });
     const [row] = await db.update(scoutingSubmissions).set({ deleted: true } as Partial<typeof scoutingSubmissions.$inferInsert>)
-        .where(eq(scoutingSubmissions.id, id)).returning({ id: scoutingSubmissions.id });
+        .where(and(eq(scoutingSubmissions.id, id), eq(scoutingSubmissions.deleted, false)))
+        .returning({ id: scoutingSubmissions.id });
     if (!row) return Response.json({ error: "Submission not found" }, { status: 404 });
     return Response.json({ success: true });
 };

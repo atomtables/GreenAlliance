@@ -1,8 +1,11 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import Button from "$lib/components/Button.svelte";
+    import IconButton from "$lib/components/IconButton.svelte";
     import Input from "$lib/components/Input.svelte";
     import { confirm as confirmDialog } from "$lib/components/Dialog.svelte";
+    import Toast, { showToast } from "$lib/components/Toast.svelte";
+    import { randomUuid } from "$lib/client/uuid";
 
     type Question = { id: string; label: string; type: "short" | "long" | "choice" | "dropdown" | "image"; options?: string[]; required?: boolean };
     type ScoutingForm = { id: string; title: string; description: string; questions: Question[]; deleted: boolean };
@@ -23,6 +26,7 @@
     let loading = $state(false);
     let message = $state("");
     let errorMessage = $state("");
+    let fileInputEpoch = $state(0);
 
     const request = async (url: string, options?: RequestInit) => {
         const response = await fetch(url, options);
@@ -33,20 +37,36 @@
     const selectedForm = $derived(forms.find((form) => form.id === selectedFormId) ?? null);
     const selectedEvent = $derived(events.find((event) => event.key === eventKey) ?? null);
 
+    const isImageAnswer = (form: ScoutingForm | undefined, questionId: string, answer: unknown) => {
+        if (typeof answer !== "string") return false;
+        const q = form?.questions.find((item) => item.id === questionId);
+        return q?.type === "image" || /^\/api\/scouting\/media\/[0-9a-f-]{36}$/i.test(answer);
+    };
+
     async function loadForms() {
-        forms = await request("/api/scouting/forms");
+        try {
+            forms = await request("/api/scouting/forms");
+        } catch (error) {
+            errorMessage = error instanceof Error ? error.message : "Unable to load scouting forms";
+        }
     }
 
-    async function loadTeamData() {
+    async function loadTeams() {
         if (!eventKey) {
             teams = [];
-            submissions = [];
             return;
         }
         teams = await request(`/api/scouting/events/${encodeURIComponent(eventKey)}/teams`);
-        submissions = teamNumber
-            ? await request(`/api/scouting/submissions?eventKey=${encodeURIComponent(eventKey)}&teamNumber=${encodeURIComponent(teamNumber)}`)
-            : [];
+    }
+
+    async function loadSubmissions() {
+        if (!eventKey || !teamNumber) {
+            submissions = [];
+            return;
+        }
+        submissions = await request(
+            `/api/scouting/submissions?eventKey=${encodeURIComponent(eventKey)}&teamNumber=${encodeURIComponent(teamNumber)}`,
+        );
     }
 
     async function loadEvents() {
@@ -54,10 +74,14 @@
         loading = true;
         try {
             events = await request(`/api/scouting/events?year=${year}`);
-            if (!events.some((event) => event.key === eventKey)) eventKey = events[0]?.key ?? "";
-            await Promise.all([loadForms(), loadTeamData()]);
+            if (!events.some((event) => event.key === eventKey)) {
+                eventKey = events[0]?.key ?? "";
+                teamNumber = "";
+            }
+            await loadTeams();
+            await loadSubmissions();
         } catch (error) {
-            errorMessage = error instanceof Error ? error.message : "Unable to load scouting data";
+            errorMessage = error instanceof Error ? error.message : "Unable to load scouting events";
         } finally {
             loading = false;
         }
@@ -69,7 +93,7 @@
         teamNumber = "";
         submissions = [];
         try {
-            await loadTeamData();
+            await loadTeams();
         } catch (error) {
             errorMessage = error instanceof Error ? error.message : "Unable to load event teams";
         }
@@ -78,10 +102,16 @@
     async function selectTeam(value: string) {
         teamNumber = value;
         try {
-            await loadTeamData();
+            await loadSubmissions();
         } catch (error) {
             errorMessage = error instanceof Error ? error.message : "Unable to load team scouting data";
         }
+    }
+
+    function changeForm(formId: string) {
+        selectedFormId = formId;
+        answers = {};
+        fileInputEpoch += 1;
     }
 
     function newDraft() {
@@ -103,7 +133,7 @@
     function addQuestion(type: Question["type"]) {
         if (!draft) return;
         draft.questions.push({
-            id: crypto.randomUUID(), label: "", type, required: false, options: [],
+            id: randomUuid(), label: "", type, required: false, options: [],
             optionsText: "",
         });
     }
@@ -131,20 +161,21 @@
                 body: JSON.stringify(body),
             });
             message = "Form saved.";
+            showToast("Form saved", { icon: "check" });
             draft = null;
             await loadForms();
-            selectedFormId = saved.id;
+            changeForm(saved.id);
         } catch (error) {
             errorMessage = error instanceof Error ? error.message : "Unable to save form";
         }
     }
 
     async function deleteForm(id: string) {
-        if (!await confirmDialog("Delete this form? Existing submissions will be retained.")) return;
+        if (!await confirmDialog("Delete form", "Delete this form? Existing submissions will be retained.")) return;
         try {
             await request(`/api/scouting/forms?id=${encodeURIComponent(id)}`, { method: "DELETE" });
             message = "Form deleted. Existing responses remain available.";
-            if (selectedFormId === id) selectedFormId = "";
+            if (selectedFormId === id) changeForm("");
             await loadForms();
         } catch (error) {
             errorMessage = error instanceof Error ? error.message : "Unable to delete form";
@@ -167,17 +198,26 @@
         if (!selectedForm || !eventKey || !teamNumber) return;
         message = "";
         errorMessage = "";
+        const filteredAnswers: Record<string, string> = {};
+        for (const question of selectedForm.questions) {
+            const val = answers[question.id];
+            if (val !== undefined && val !== "") {
+                filteredAnswers[question.id] = val;
+            }
+        }
         try {
             await request("/api/scouting/submissions", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    id: crypto.randomUUID(), formId: selectedForm.id, eventKey, teamNumber, answers,
+                    id: randomUuid(), formId: selectedForm.id, eventKey, teamNumber, answers: filteredAnswers,
                 }),
             });
             answers = {};
+            fileInputEpoch += 1;
             message = "Scouting response submitted.";
-            await loadTeamData();
+            showToast("Scouting response submitted", { icon: "check" });
+            await loadSubmissions();
         } catch (error) {
             errorMessage = error instanceof Error ? error.message : "Unable to submit scouting data";
         }
@@ -191,17 +231,21 @@
                 const result = await response.json().catch(() => ({}));
                 throw new Error(result.error ?? `Export failed (${response.status})`);
             }
+            const url = URL.createObjectURL(await response.blob());
             const link = document.createElement("a");
-            link.href = URL.createObjectURL(await response.blob());
+            link.href = url;
             link.download = `scouting-${eventKey || "all-events"}.json`;
             link.click();
-            URL.revokeObjectURL(link.href);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
         } catch (error) {
             errorMessage = error instanceof Error ? error.message : "Unable to export scouting data";
         }
     }
 
-    onMount(loadEvents);
+    onMount(() => {
+        void loadForms();
+        void loadEvents();
+    });
 </script>
 
 <svelte:head>
@@ -224,14 +268,12 @@
 
     <section class="p-4 border border-gray-600 bg-gray-700/40 space-y-4">
         <h2 class="text-xl font-bold">Competition</h2>
-        <div class="grid gap-4 sm:grid-cols-3">
-            <label class="text-sm">Event year
-                <Input name="Year" type="number" min="1992" max={new Date().getFullYear() + 1} bind:value={year} />
-            </label>
-            <div class="flex items-end"><Button onclick={loadEvents}>Load Events</Button></div>
+        <div class="grid gap-4 sm:grid-cols-3 items-end">
+            <Input name="Year" type="number" min="1992" max={new Date().getFullYear() + 1} bind:value={year} />
+            <div><Button onclick={loadEvents}>Load Events</Button></div>
             <label class="text-sm">TheBlueAlliance event
                 <select class="mt-2 w-full px-3 py-3 bg-gray-100 dark:bg-gray-900 border border-gray-600"
-                    bind:value={eventKey} onchange={(event) => selectEvent(event.currentTarget.value)}>
+                    value={eventKey} onchange={(event) => selectEvent(event.currentTarget.value)}>
                     <option value="">Select an event</option>
                     {#each events as event}
                         <option value={event.key}>{event.name} ({event.key})</option>
@@ -241,9 +283,9 @@
         </div>
         {#if selectedEvent}<p class="text-sm text-gray-300">{selectedEvent.city}{selectedEvent.state_prov ? `, ${selectedEvent.state_prov}` : ""} · {selectedEvent.start_date}</p>{/if}
         {#if teams.length > 0}
-            <label class="text-sm">Team
+            <label class="block text-sm">Team
                 <select class="mt-2 w-full px-3 py-3 bg-gray-100 dark:bg-gray-900 border border-gray-600"
-                    bind:value={teamNumber} onchange={(event) => selectTeam(event.currentTarget.value)}>
+                    value={teamNumber} onchange={(event) => selectTeam(event.currentTarget.value)}>
                     <option value="">Select a team</option>
                     {#each teams as team}
                         <option value={String(team.team_number)}>{team.team_number} · {team.nickname}</option>
@@ -263,9 +305,9 @@
                 <div class="flex flex-wrap gap-2">
                     {#each forms as form}
                         <div class="flex items-center gap-1 bg-gray-800 px-2">
-                            <Button transparent onclick={() => selectedFormId = form.id}>{form.title}</Button>
-                            <Button transparent title="Edit form" onclick={() => editDraft(form)}><span class="material-symbols-outlined">edit</span></Button>
-                            <Button transparent title="Soft-delete form" onclick={() => deleteForm(form.id)}><span class="material-symbols-outlined">delete</span></Button>
+                            <Button transparent onclick={() => changeForm(form.id)}>{form.title}</Button>
+                            <IconButton transparent title="Edit form" onclick={() => editDraft(form)}>edit</IconButton>
+                            <IconButton transparent title="Soft-delete form" onclick={() => deleteForm(form.id)}>delete</IconButton>
                         </div>
                     {/each}
                 </div>
@@ -273,14 +315,14 @@
             {#if draft}
                 <div class="space-y-3 border-t border-gray-600 pt-4">
                     <h3 class="font-bold">{draft.id ? "Edit Form" : "New Form"}</h3>
-                    <Input name="Form title" bind:value={draft.title} required maxlength="120" />
+                    <Input name="Form title" bind:value={draft.title} required maxlength={120} />
                     <label class="block text-sm">Description
                         <textarea bind:value={draft.description} rows="2" maxlength="1000"
                             class="mt-2 w-full p-3 bg-gray-100 dark:bg-gray-900 border border-gray-600"></textarea>
                     </label>
                     {#each draft.questions as question, index (question.id)}
-                        <div class="grid gap-3 border border-gray-600 p-3 md:grid-cols-[1fr_12rem_auto]">
-                            <Input name={`Question ${index + 1}`} bind:value={question.label} required maxlength="200" />
+                        <div class="grid gap-3 border border-gray-600 p-3 md:grid-cols-[1fr_12rem_auto] items-center">
+                            <Input id={`q-label-${question.id}`} name={`Question ${index + 1}`} bind:value={question.label} required maxlength={200} />
                             <label class="text-sm">Answer type
                                 <select bind:value={question.type} class="mt-2 w-full p-3 bg-gray-100 dark:bg-gray-900 border border-gray-600">
                                     <option value="short">Short answer</option>
@@ -290,7 +332,10 @@
                                     <option value="image">Upload picture</option>
                                 </select>
                             </label>
-                            <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={question.required} /> Required</label>
+                            <label class="flex items-center gap-2 text-sm cursor-pointer" for={`q-req-${question.id}`}>
+                                <Input type="checkbox" id={`q-req-${question.id}`} class="w-min" bind:value={question.required} />
+                                <span>Required</span>
+                            </label>
                             {#if ["choice", "dropdown"].includes(question.type)}
                                 <label class="text-sm md:col-span-3">Options (one per line)
                                     <textarea bind:value={question.optionsText} rows="3"
@@ -317,7 +362,8 @@
         <section class="p-4 border border-gray-600 bg-gray-700/40 space-y-4">
             <h2 class="text-xl font-bold">Submit Team Scouting</h2>
             <label class="block text-sm">Form
-                <select bind:value={selectedFormId} class="mt-2 w-full p-3 bg-gray-100 dark:bg-gray-900 border border-gray-600">
+                <select value={selectedFormId} onchange={(event) => changeForm(event.currentTarget.value)}
+                    class="mt-2 w-full p-3 bg-gray-100 dark:bg-gray-900 border border-gray-600">
                     <option value="">Select a form</option>
                     {#each forms.filter((form) => !form.deleted) as form}
                         <option value={form.id}>{form.title}</option>
@@ -328,31 +374,35 @@
                 {#if selectedForm.description}<p class="text-sm text-gray-300">{selectedForm.description}</p>{/if}
                 {#each selectedForm.questions as question (question.id)}
                     <div class="space-y-2">
-                        <label class="block font-semibold" for={`answer-${question.id}`}>{question.label}{question.required ? " *" : ""}</label>
                         {#if question.type === "short"}
-                            <Input id={`answer-${question.id}`} name={question.label} bind:value={answers[question.id]} maxlength="1000" />
-                        {:else if question.type === "long"}
-                            <textarea id={`answer-${question.id}`} bind:value={answers[question.id]} rows="4" maxlength="10000"
-                                class="w-full p-3 bg-gray-100 dark:bg-gray-900 border border-gray-600"></textarea>
-                        {:else if question.type === "dropdown"}
-                            <select id={`answer-${question.id}`} bind:value={answers[question.id]}
-                                class="w-full p-3 bg-gray-100 dark:bg-gray-900 border border-gray-600">
-                                <option value="">Select an answer</option>
-                                {#each question.options ?? [] as option}<option value={option}>{option}</option>{/each}
-                            </select>
-                        {:else if question.type === "choice"}
-                            <div class="flex flex-wrap gap-4">
-                                {#each question.options ?? [] as option}
-                                    <label class="flex items-center gap-2"><input type="radio" name={`answer-${question.id}`}
-                                        value={option} checked={answers[question.id] === option}
-                                        onchange={() => answers[question.id] = option} />{option}</label>
-                                {/each}
-                            </div>
+                            <Input id={`answer-${question.id}`} name={question.label} required={question.required} bind:value={answers[question.id]} maxlength={1000} />
                         {:else}
-                            <input id={`answer-${question.id}`} type="file" accept="image/*"
-                                onchange={(event) => uploadAnswerImage(question.id, event.currentTarget.files?.[0])}
-                                class="block w-full text-sm" />
-                            {#if answers[question.id]}<img src={answers[question.id]} alt={`Uploaded for ${question.label}`} class="max-h-48 border border-gray-500" />{/if}
+                            <label class="block font-semibold" for={`answer-${question.id}`}>{question.label}{question.required ? " *" : ""}</label>
+                            {#if question.type === "long"}
+                                <textarea id={`answer-${question.id}`} bind:value={answers[question.id]} rows="4" maxlength="10000"
+                                    class="w-full p-3 bg-gray-100 dark:bg-gray-900 border border-gray-600"></textarea>
+                            {:else if question.type === "dropdown"}
+                                <select id={`answer-${question.id}`} bind:value={answers[question.id]}
+                                    class="w-full p-3 bg-gray-100 dark:bg-gray-900 border border-gray-600">
+                                    <option value="">Select an answer</option>
+                                    {#each question.options ?? [] as option}<option value={option}>{option}</option>{/each}
+                                </select>
+                            {:else if question.type === "choice"}
+                                <div class="flex flex-wrap gap-4">
+                                    {#each question.options ?? [] as option}
+                                        <label class="flex items-center gap-2"><input type="radio" name={`answer-${question.id}`}
+                                            value={option} checked={answers[question.id] === option}
+                                            onchange={() => answers[question.id] = option} />{option}</label>
+                                    {/each}
+                                </div>
+                            {:else}
+                                {#key fileInputEpoch}
+                                    <input id={`answer-${question.id}`} type="file" accept="image/*"
+                                        onchange={(event) => uploadAnswerImage(question.id, event.currentTarget.files?.[0])}
+                                        class="block w-full text-sm" />
+                                {/key}
+                                {#if answers[question.id]}<img src={answers[question.id]} alt={`Uploaded for ${question.label}`} class="max-h-48 border border-gray-500" />{/if}
+                            {/if}
                         {/if}
                     </div>
                 {/each}
@@ -370,13 +420,20 @@
                 <p class="text-sm text-gray-300">No team form responses have been submitted for this event.</p>
             {:else}
                 {#each submissions as submission}
+                    {@const form = forms.find((item) => item.id === submission.formId)}
                     <article class="border-l-4 border-green-500 pl-4 py-2">
-                        <h3 class="font-semibold">{forms.find((form) => form.id === submission.formId)?.title ?? "Deleted form"}</h3>
+                        <h3 class="font-semibold">{form?.title ?? "Deleted form"}</h3>
                         <p class="text-xs text-gray-400">{submission.author?.authorFirstName} {submission.author?.authorLastName} · {new Date(submission.createdAt).toLocaleString()}</p>
                         <dl class="mt-2 space-y-2">
                             {#each Object.entries(submission.answers) as [questionId, answer]}
-                                <div><dt class="text-sm font-semibold">{forms.find((form) => form.id === submission.formId)?.questions.find((question) => question.id === questionId)?.label ?? "Question"}</dt>
-                                    <dd class="text-sm whitespace-pre-wrap">{answer}</dd></div>
+                                <div>
+                                    <dt class="text-sm font-semibold">{form?.questions.find((question) => question.id === questionId)?.label ?? "Question"}</dt>
+                                    {#if isImageAnswer(form, questionId, answer)}
+                                        <dd class="mt-1"><img src={String(answer)} alt="Scouting submission upload" class="max-h-56 border border-gray-500" /></dd>
+                                    {:else}
+                                        <dd class="text-sm whitespace-pre-wrap">{answer}</dd>
+                                    {/if}
+                                </div>
                             {/each}
                         </dl>
                     </article>
@@ -387,3 +444,5 @@
 
     {#if loading}<p role="status">Loading event data…</p>{/if}
 </div>
+
+<Toast />

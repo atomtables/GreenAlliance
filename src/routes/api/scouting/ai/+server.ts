@@ -1,8 +1,8 @@
 import type { RequestHandler } from "@sveltejs/kit";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db } from "$lib/server/db";
 import { scoutingNotes, scoutingSummaries } from "$lib/server/db/schema";
-import { canModerateScouting, requireScoutingPermission, scoutingId, validEventKey, validTeamNumber } from "$lib/server/scouting";
+import { requireScoutingPermission, scoutingId, validEventKey, validTeamNumber } from "$lib/server/scouting";
 import { Permission } from "$lib/types/types";
 
 const qualities = ["scoring-impact", "defense", "mobility", "reliability", "autonomy", "general"];
@@ -14,7 +14,7 @@ export const GET: RequestHandler = async ({ locals, url }) => {
     ]);
     if (denied) return denied;
     if (url.searchParams.get("capabilities") === "true") {
-        return Response.json({ enabled: Boolean(process.env.AI_API_KEY ?? process.env.OPENAI_API_KEY) });
+        return Response.json({ enabled: Boolean(process.env.AI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim()) });
     }
     const eventKey = url.searchParams.get("eventKey");
     const teamNumber = url.searchParams.get("teamNumber");
@@ -37,18 +37,19 @@ export const POST: RequestHandler = async ({ locals, request }) => {
         return Response.json({ error: "Invalid event or team" }, { status: 400 });
     }
 
-    const apiKey = process.env.AI_API_KEY ?? process.env.OPENAI_API_KEY;
+    const apiKey = process.env.AI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim();
     if (!apiKey) return Response.json({ error: "AI summaries are not configured" }, { status: 503 });
-    const notes = await db.select({
+    const newestNotes = await db.select({
         id: scoutingNotes.id, matchKey: scoutingNotes.matchKey, content: scoutingNotes.content,
     }).from(scoutingNotes).where(and(
         eq(scoutingNotes.eventKey, body.eventKey), eq(scoutingNotes.teamNumber, body.teamNumber),
         eq(scoutingNotes.deleted, false),
-    )).orderBy(asc(scoutingNotes.createdAt)).limit(200);
+    )).orderBy(desc(scoutingNotes.createdAt)).limit(200);
+    const notes = newestNotes.reverse();
     if (!notes.length) return Response.json({ error: "No scouting notes are available for this team" }, { status: 422 });
 
-    const baseUrl = (process.env.AI_API_BASE_URL ?? "https://api.openai.com/v1").replace(/\/+$/, "");
-    const model = process.env.AI_MODEL ?? "gpt-4o-mini";
+    const baseUrl = (process.env.AI_API_BASE_URL?.trim() || "https://api.openai.com/v1").replace(/\/+$/, "");
+    const model = process.env.AI_MODEL?.trim() || "gpt-4o-mini";
     let response: Response;
     try {
         response = await fetch(`${baseUrl}/chat/completions`, {
@@ -137,7 +138,8 @@ export const DELETE: RequestHandler = async ({ locals, url }) => {
     const id = url.searchParams.get("id");
     if (!scoutingId(id)) return Response.json({ error: "Invalid summary id" }, { status: 400 });
     const [summary] = await db.update(scoutingSummaries).set({ deleted: true } as Partial<typeof scoutingSummaries.$inferInsert>)
-        .where(eq(scoutingSummaries.id, id)).returning({ id: scoutingSummaries.id });
+        .where(and(eq(scoutingSummaries.id, id), eq(scoutingSummaries.deleted, false)))
+        .returning({ id: scoutingSummaries.id });
     if (!summary) return Response.json({ error: "Summary not found" }, { status: 404 });
     return Response.json({ success: true });
 };

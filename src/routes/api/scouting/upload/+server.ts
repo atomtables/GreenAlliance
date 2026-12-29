@@ -29,7 +29,7 @@ export const POST: RequestHandler = async ({ locals, request }) => {
         await fs.mkdir(path.dirname(absolutePath), { recursive: true });
         await fs.writeFile(absolutePath, await reencodeToPng(buffer), { flag: "wx" });
         await db.insert(scoutingMedia).values({ id, authorId: locals.user!.id, filePath: relativePath });
-        return Response.json({ url: `/api/scouting/media/${id}` }, { status: 201 });
+        return Response.json({ id, url: `/api/scouting/media/${id}` }, { status: 201 });
     } catch (error) {
         console.error(`${request.url}: Error uploading scouting image`, error);
         return Response.json({ error: "Unable to save scouting image" }, { status: 500 });

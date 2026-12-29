@@ -2,6 +2,8 @@
     import { onMount } from "svelte";
     import Button from "$lib/components/Button.svelte";
     import Input from "$lib/components/Input.svelte";
+    import { confirm as confirmDialog } from "$lib/components/Dialog.svelte";
+    import { randomUuid } from "$lib/client/uuid";
 
     type Team = { team_number: number; nickname: string; key: string };
     type Match = {
@@ -10,16 +12,19 @@
         winning_alliance: string; time?: number; actual_time?: number | null;
         score_breakdown?: Record<string, unknown> | null;
     };
+    type Question = { id: string; label: string; type: "short" | "long" | "choice" | "dropdown" | "image" };
+    type ScoutingForm = { id: string; title: string; questions: Question[] };
     type Note = {
         id: string; eventKey: string; matchKey: string; teamNumber: string; authorId: string;
         content: string; createdAt: string; author: { authorUsername?: string; authorFirstName?: string; authorLastName?: string };
     };
-    type PendingNote = { id: string; eventKey: string; matchKey: string; teamNumber: string; content: string };
+    type PendingNote = { id: string; eventKey: string; matchKey: string; teamNumber: string; content: string; failedReason?: string };
     type Summary = { id: string; quality: string; status: string; reasoning: string; citations: { id: string; matchKey: string }[]; createdAt: string } | null;
 
     let { data } = $props();
     let year = $state(new Date().getFullYear());
     let events: { key: string; name: string; start_date: string }[] = $state([]);
+    let forms: ScoutingForm[] = $state([]);
     let eventKey = $state("");
     let matches: Match[] = $state([]);
     let teams: Team[] = $state([]);
@@ -29,10 +34,11 @@
     let teamNotes: Note[] = $state([]);
     let teamSubmissions: any[] = $state([]);
     let summary: Summary = $state(null);
-    let noteDraft = $state("");
+    let noteDrafts = $state<Record<string, string>>({});
     let pendingNotes: PendingNote[] = $state([]);
     let pendingKey = "";
     let syncing = false;
+    let resyncRequested = false;
     let loading = $state(false);
     let errorMessage = $state("");
     let statusMessage = $state("");
@@ -41,9 +47,23 @@
     const request = async (url: string, options?: RequestInit) => {
         const response = await fetch(url, options);
         const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.error ?? `Request failed (${response.status})`);
+        if (!response.ok) {
+            const err = new Error(result.error ?? `Request failed (${response.status})`) as Error & { status?: number };
+            err.status = response.status;
+            throw err;
+        }
         return result;
     };
+
+    const safeReadCache = <T,>(key: string): T | null => {
+        try {
+            const raw = localStorage.getItem(key);
+            return raw ? JSON.parse(raw) as T : null;
+        } catch {
+            return null;
+        }
+    };
+
     const selectedMatch = $derived(matches.find((match) => match.key === selectedMatchKey) ?? null);
     const selectedTeam = $derived(teams.find((team) => String(team.team_number) === selectedTeamNumber) ?? null);
     const selectedEventName = $derived(events.find((event) => event.key === eventKey)?.name ?? eventKey);
@@ -56,6 +76,7 @@
             ...match.alliances.red.team_keys, ...match.alliances.blue.team_keys,
         ].includes(`frc${selectedTeamNumber}`)) : [],
     );
+
     const labelForMatch = (match: Match) => {
         const label = match.comp_level === "qm" ? "Qual" : match.comp_level.toUpperCase();
         return `${label} ${match.set_number > 1 ? `${match.set_number}-` : ""}${match.match_number}`;
@@ -64,10 +85,26 @@
         const match = matches.find((item) => item.key === matchKey);
         return match ? labelForMatch(match) : matchKey;
     };
+    const matchOutcomeText = (match: Match) => {
+        const played = match.alliances.red.score >= 0 && match.alliances.blue.score >= 0;
+        if (!played) return "Not played yet";
+        if (match.winning_alliance) return `${match.winning_alliance} alliance won`;
+        return "Tie";
+    };
     const authorName = (note: Note) =>
         [note.author?.authorFirstName, note.author?.authorLastName].filter(Boolean).join(" ") || note.author?.authorUsername || "Team member";
-    const matchNotesCacheKey = (event: string, match: string) => `scouting-match-notes-${event}-${match}`;
-    const teamNotesCacheKey = (event: string, team: string) => `scouting-team-notes-${event}-${team}`;
+    const questionFor = (formId: string, questionId: string) =>
+        forms.find((f) => f.id === formId)?.questions.find((q) => q.id === questionId);
+    const isImageAnswer = (formId: string, questionId: string, answer: unknown) =>
+        typeof answer === "string" && (
+            questionFor(formId, questionId)?.type === "image" ||
+            /^\/api\/scouting\/media\/[0-9a-f-]{36}$/i.test(answer)
+        );
+
+    const cachePrefix = () => `scouting-u-${data.user.id}`;
+    const matchNotesCacheKey = (event: string, match: string) => `${cachePrefix()}-match-notes-${event}-${match}`;
+    const teamNotesCacheKey = (event: string, team: string) => `${cachePrefix()}-team-notes-${event}-${team}`;
+    const draftKey = (teamNumber: string) => `${selectedMatchKey}:${teamNumber}`;
 
     async function loadEvents() {
         errorMessage = "";
@@ -79,17 +116,27 @@
             } catch {
                 aiEnabled = false;
             }
-            const cacheKey = `scouting-events-${year}`;
+            try {
+                forms = await request("/api/scouting/forms");
+            } catch {
+                forms = [];
+            }
+            const cacheKey = `${cachePrefix()}-events-${year}`;
             try {
                 events = await request(`/api/scouting/events?year=${year}`);
                 localStorage.setItem(cacheKey, JSON.stringify(events));
             } catch (error) {
-                const cached = localStorage.getItem(cacheKey);
+                const status = (error as { status?: number })?.status;
+                const cached = status === 401 || status === 403 ? null : safeReadCache<typeof events>(cacheKey);
                 if (!cached) throw error;
-                events = JSON.parse(cached);
+                events = cached;
                 statusMessage = "Offline: showing previously loaded events.";
             }
-            if (!events.some((event) => event.key === eventKey)) eventKey = events[0]?.key ?? "";
+            if (!events.some((event) => event.key === eventKey)) {
+                eventKey = events[0]?.key ?? "";
+                selectedMatchKey = "";
+                selectedTeamNumber = "";
+            }
             await loadEventData();
         } catch (error) {
             errorMessage = error instanceof Error ? error.message : "Unable to load event data";
@@ -99,27 +146,39 @@
     }
 
     async function loadEventData() {
-        if (!eventKey) return;
-        const matchCacheKey = `scouting-matches-${eventKey}`;
-        const teamCacheKey = `scouting-teams-${eventKey}`;
+        if (!eventKey) {
+            matches = [];
+            teams = [];
+            matchNotes = [];
+            teamNotes = [];
+            teamSubmissions = [];
+            summary = null;
+            selectedMatchKey = "";
+            selectedTeamNumber = "";
+            return;
+        }
+        const matchCacheKey = `${cachePrefix()}-matches-${eventKey}`;
+        const teamCacheKey = `${cachePrefix()}-teams-${eventKey}`;
         const [eventMatches, eventTeams] = await Promise.all([
             request(`/api/scouting/events/${encodeURIComponent(eventKey)}/matches`).then((result) => {
                 localStorage.setItem(matchCacheKey, JSON.stringify(result));
                 return result;
             }).catch((error) => {
-                const cached = localStorage.getItem(matchCacheKey);
+                const status = (error as { status?: number })?.status;
+                const cached = status === 401 || status === 403 ? null : safeReadCache<Match[]>(matchCacheKey);
                 if (!cached) throw error;
                 statusMessage = "Offline: showing the cached match schedule.";
-                return JSON.parse(cached);
+                return cached;
             }),
             request(`/api/scouting/events/${encodeURIComponent(eventKey)}/teams`).then((result) => {
                 localStorage.setItem(teamCacheKey, JSON.stringify(result));
                 return result;
             }).catch((error) => {
-                const cached = localStorage.getItem(teamCacheKey);
+                const status = (error as { status?: number })?.status;
+                const cached = status === 401 || status === 403 ? null : safeReadCache<Team[]>(teamCacheKey);
                 if (!cached) throw error;
                 statusMessage = "Offline: showing cached event teams.";
-                return JSON.parse(cached);
+                return cached;
             }),
         ]);
         matches = eventMatches;
@@ -138,9 +197,10 @@
             matchNotes = await request(`/api/scouting/notes?eventKey=${encodeURIComponent(eventKey)}&matchKey=${encodeURIComponent(selectedMatchKey)}`);
             localStorage.setItem(cacheKey, JSON.stringify(matchNotes));
         } catch (error) {
-            const cached = localStorage.getItem(cacheKey);
+            const status = (error as { status?: number })?.status;
+            const cached = status === 401 || status === 403 ? null : safeReadCache<Note[]>(cacheKey);
             if (!cached) throw error;
-            matchNotes = JSON.parse(cached);
+            matchNotes = cached;
             statusMessage = "Offline: showing previously synced match notes.";
         }
     }
@@ -148,23 +208,20 @@
     async function loadTeamHistory(teamNumber: string) {
         if (!eventKey || !teamNumber) return;
         const cacheKey = teamNotesCacheKey(eventKey, teamNumber);
-        try {
-            teamNotes = await request(`/api/scouting/notes?eventKey=${encodeURIComponent(eventKey)}&teamNumber=${encodeURIComponent(teamNumber)}`).then((result) => {
-                localStorage.setItem(cacheKey, JSON.stringify(result));
-                return result;
-            }).catch((error) => {
-                const cached = localStorage.getItem(cacheKey);
-                if (!cached) throw error;
-                statusMessage = "Offline: showing previously synced team notes.";
-                return JSON.parse(cached);
-            });
-        } catch (error) {
-            throw error;
-        }
+        teamNotes = await request(`/api/scouting/notes?eventKey=${encodeURIComponent(eventKey)}&teamNumber=${encodeURIComponent(teamNumber)}`).then((result) => {
+            localStorage.setItem(cacheKey, JSON.stringify(result));
+            return result;
+        }).catch((error) => {
+            const status = (error as { status?: number })?.status;
+            const cached = status === 401 || status === 403 ? null : safeReadCache<Note[]>(cacheKey);
+            if (!cached) throw error;
+            statusMessage = "Offline: showing previously synced team notes.";
+            return cached;
+        });
         try {
             const [submissions, latestSummary] = await Promise.all([
-            request(`/api/scouting/submissions?eventKey=${encodeURIComponent(eventKey)}&teamNumber=${encodeURIComponent(teamNumber)}`),
-            request(`/api/scouting/ai?eventKey=${encodeURIComponent(eventKey)}&teamNumber=${encodeURIComponent(teamNumber)}`),
+                request(`/api/scouting/submissions?eventKey=${encodeURIComponent(eventKey)}&teamNumber=${encodeURIComponent(teamNumber)}`),
+                request(`/api/scouting/ai?eventKey=${encodeURIComponent(eventKey)}&teamNumber=${encodeURIComponent(teamNumber)}`),
             ]);
             teamSubmissions = submissions;
             summary = latestSummary;
@@ -198,36 +255,74 @@
         localStorage.setItem(pendingKey, JSON.stringify(pendingNotes));
     }
 
-    async function syncQueue() {
-        if (syncing || !navigator.onLine || pendingNotes.length === 0) return;
+    async function syncQueue(retryFailed = false) {
+        if (!navigator.onLine) return;
+        if (syncing) {
+            resyncRequested = true;
+            return;
+        }
+        if (retryFailed) {
+            pendingNotes = pendingNotes.map(({ failedReason: _reason, ...rest }) => rest);
+            persistQueue();
+        }
+        if (!pendingNotes.some((note) => !note.failedReason)) return;
         syncing = true;
         try {
-            for (const note of [...pendingNotes]) {
-                await request("/api/scouting/notes", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(note),
-                });
-                pendingNotes = pendingNotes.filter((item) => item.id !== note.id);
-                persistQueue();
+            let hadNetworkError = false;
+            do {
+                resyncRequested = false;
+                for (const note of [...pendingNotes]) {
+                    if (note.failedReason) continue;
+                    try {
+                        await request("/api/scouting/notes", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                id: note.id,
+                                eventKey: note.eventKey,
+                                matchKey: note.matchKey,
+                                teamNumber: note.teamNumber,
+                                content: note.content,
+                            }),
+                        });
+                        pendingNotes = pendingNotes.filter((item) => item.id !== note.id);
+                        persistQueue();
+                    } catch (error) {
+                        const status = (error as { status?: number })?.status;
+                        const reason = error instanceof Error ? error.message : "sync failed";
+                        if (status && status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429) {
+                            // Quarantine permanent client errors so subsequent notes still sync
+                            pendingNotes = pendingNotes.map((item) =>
+                                item.id === note.id ? { ...item, failedReason: reason } : item,
+                            );
+                            persistQueue();
+                            errorMessage = `A note could not be synced (${reason}). Other queued notes continued.`;
+                        } else {
+                            hadNetworkError = true;
+                            errorMessage = `A note is saved on this device and will retry: ${reason}`;
+                            break;
+                        }
+                    }
+                }
+            } while (resyncRequested && !hadNetworkError && pendingNotes.some((note) => !note.failedReason));
+            if (!hadNetworkError && !pendingNotes.some((note) => note.failedReason)) {
+                statusMessage = "All locally saved notes are synced.";
             }
-            statusMessage = "All locally saved notes are synced.";
             await Promise.all([loadMatchNotes(), selectedTeamNumber ? loadTeamHistory(selectedTeamNumber) : Promise.resolve()]);
-        } catch (error) {
-            errorMessage = `A note is saved on this device and will retry: ${error instanceof Error ? error.message : "sync failed"}`;
         } finally {
             syncing = false;
         }
     }
 
     function queueNote(teamNumber: string) {
-        const content = noteDraft.trim();
+        const key = draftKey(teamNumber);
+        const content = (noteDrafts[key] ?? "").trim();
         if (!content || !eventKey || !selectedMatchKey) return;
         const note: PendingNote = {
-            id: crypto.randomUUID(), eventKey, matchKey: selectedMatchKey, teamNumber, content,
+            id: randomUuid(), eventKey, matchKey: selectedMatchKey, teamNumber, content,
         };
         pendingNotes = [...pendingNotes, note];
-        noteDraft = "";
+        noteDrafts[key] = "";
         errorMessage = "";
         try {
             persistQueue();
@@ -244,6 +339,17 @@
             persistQueue();
         } catch (error) {
             errorMessage = error instanceof Error ? error.message : "Unable to update local note queue";
+        }
+    }
+
+    async function deleteNote(note: Note) {
+        if (!await confirmDialog("Delete note", "Mark this note as deleted? Moderators can still inspect it.")) return;
+        try {
+            await request(`/api/scouting/notes?id=${encodeURIComponent(note.id)}`, { method: "DELETE" });
+            statusMessage = "Note marked deleted.";
+            await Promise.all([loadMatchNotes(), selectedTeamNumber ? loadTeamHistory(selectedTeamNumber) : Promise.resolve()]);
+        } catch (error) {
+            errorMessage = error instanceof Error ? error.message : "Unable to delete note";
         }
     }
 
@@ -288,9 +394,17 @@
 </svelte:head>
 
 <div class="max-w-[1500px] mx-auto space-y-5">
-    <div>
-        <h1 class="text-3xl font-bold">Match Tracking</h1>
-        <p class="text-sm text-gray-300 mt-2">Notes are written to this device before network sync. Each scout's notes remain separate.</p>
+    <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+            <h1 class="text-3xl font-bold">Match Tracking</h1>
+            <p class="text-sm text-gray-300 mt-2">Notes are written to this device before network sync. Each scout's notes remain separate.</p>
+        </div>
+        {#if pendingNotes.length > 0}
+            <div class="flex items-center gap-3 bg-amber-900/40 border border-amber-500/70 px-3 py-2 text-sm">
+                <span>{pendingNotes.length} queued local note{pendingNotes.length === 1 ? "" : "s"}</span>
+                <Button transparent onclick={() => syncQueue(true)}>Retry Sync</Button>
+            </div>
+        {/if}
     </div>
     {#if errorMessage}<p role="alert" class="p-3 bg-red-900/50 border border-red-500">{errorMessage}</p>{/if}
     {#if statusMessage}<p role="status" class="p-3 bg-green-900/50 border border-green-500">{statusMessage}</p>{/if}
@@ -299,9 +413,9 @@
         <aside class="border border-gray-600 bg-gray-700/40 p-3 space-y-3">
             <h2 class="text-lg font-bold">Event & Matchups</h2>
             <div class="flex gap-2 items-end">
-                <label class="flex-1 text-sm">Year
+                <div class="flex-1">
                     <Input name="Year" type="number" min="1992" max={new Date().getFullYear() + 1} bind:value={year} />
-                </label>
+                </div>
                 <Button onclick={loadEvents}>Load</Button>
             </div>
             <label class="block text-sm">Event
@@ -313,17 +427,19 @@
             </label>
             <div class="max-h-[55vh] overflow-y-auto space-y-1">
                 {#each matches as match (match.key)}
-                    <Button transparent class="!justify-start !w-full text-left {selectedMatchKey === match.key ? '!bg-green-800/60' : ''}"
+                    <Button transparent class="!justify-start !w-full !text-left !normal-case !font-normal {selectedMatchKey === match.key ? '!bg-green-800/60' : ''}"
                         onclick={() => selectMatch(match.key)}>
-                        <span class="block">{labelForMatch(match)}</span>
-                        <span class="block text-xs text-gray-300">
-                            Score: {match.alliances.red.score >= 0 && match.alliances.blue.score >= 0
-                                ? `${match.alliances.red.score}–${match.alliances.blue.score}`
-                                : "Not played"}{match.winning_alliance ? ` · ${match.winning_alliance} win` : ""}
-                            <br />
-                            R: {match.alliances.red.team_keys.map((team) => team.replace(/^frc/i, "")).join(" · ")}<br />
-                            B: {match.alliances.blue.team_keys.map((team) => team.replace(/^frc/i, "")).join(" · ")}
-                        </span>
+                        <div class="w-full text-left">
+                            <span class="block font-bold">{labelForMatch(match)}</span>
+                            <span class="block text-xs text-gray-300">
+                                Score: {match.alliances.red.score >= 0 && match.alliances.blue.score >= 0
+                                    ? `${match.alliances.red.score}–${match.alliances.blue.score}`
+                                    : "Not played"}{match.winning_alliance ? ` · ${match.winning_alliance} win` : (match.alliances.red.score >= 0 && match.alliances.blue.score >= 0 ? " · Tie" : "")}
+                                <br />
+                                R: {match.alliances.red.team_keys.map((team) => team.replace(/^frc/i, "")).join(" · ")}<br />
+                                B: {match.alliances.blue.team_keys.map((team) => team.replace(/^frc/i, "")).join(" · ")}
+                            </span>
+                        </div>
                     </Button>
                 {/each}
             </div>
@@ -338,31 +454,40 @@
                         <p class="text-xs text-gray-300">Match key: {selectedMatch.key}</p>
                         <p class="text-sm text-gray-300">{selectedMatch.alliances.red.score >= 0 && selectedMatch.alliances.blue.score >= 0
                             ? `Red ${selectedMatch.alliances.red.score} · Blue ${selectedMatch.alliances.blue.score}`
-                            : "Score not yet available"}
-                            {selectedMatch.winning_alliance ? ` · ${selectedMatch.winning_alliance} alliance won` : " · Not played yet"}</p>
+                            : "Score not yet available"} · {matchOutcomeText(selectedMatch)}</p>
                     </div>
                     <div class="grid gap-4 md:grid-cols-2">
-                        {#each teamsInMatch as matchTeam}
+                        {#each teamsInMatch as matchTeam (matchTeam.teamNumber)}
+                            {@const key = draftKey(matchTeam.teamNumber)}
                             <article class="border border-gray-600 p-3 space-y-3 {matchTeam.alliance === 'red' ? 'border-l-4 border-l-red-600' : 'border-l-4 border-l-blue-600'}">
                                 <div class="flex justify-between gap-2">
                                     <h3 class="font-bold">{matchTeam.alliance === "red" ? "Red" : "Blue"} Alliance · Team {matchTeam.teamNumber}</h3>
                                     <Button transparent onclick={() => selectTeam(matchTeam.teamNumber)}>Team History</Button>
                                 </div>
-                                <label class="block text-sm">Performance notes
-                                    <textarea bind:value={noteDraft} rows="3" maxlength="5000" placeholder="What did this robot do during the match?"
-                                        class="mt-2 w-full p-3 bg-gray-100 dark:bg-gray-900 border border-gray-600"></textarea>
-                                </label>
-                                {#if data.canPerform}<Button onclick={() => queueNote(matchTeam.teamNumber)} disabled={!noteDraft.trim()}>Save Note</Button>{/if}
+                                {#if data.canPerform}
+                                    <label class="block text-sm">Performance notes
+                                        <textarea bind:value={noteDrafts[key]} rows="3" maxlength="5000" placeholder="What did this robot do during the match?"
+                                            class="mt-2 w-full p-3 bg-gray-100 dark:bg-gray-900 border border-gray-600"></textarea>
+                                    </label>
+                                    <Button onclick={() => queueNote(matchTeam.teamNumber)} disabled={!(noteDrafts[key] ?? "").trim()}>Save Note</Button>
+                                {/if}
                                 <div class="space-y-2">
-                                    {#each matchNotes.filter((note) => note.teamNumber === matchTeam.teamNumber) as note}
+                                    {#each matchNotes.filter((note) => note.teamNumber === matchTeam.teamNumber) as note (note.id)}
                                         <div class="bg-gray-800/70 p-3">
                                             <p class="whitespace-pre-wrap">{note.content}</p>
-                                            <p class="text-xs text-gray-400 mt-2">{authorName(note)} · {new Date(note.createdAt).toLocaleString()}</p>
+                                            <div class="flex flex-wrap items-center justify-between gap-2 mt-2">
+                                                <p class="text-xs text-gray-400">{authorName(note)} · {new Date(note.createdAt).toLocaleString()}</p>
+                                                {#if data.canPerform && (note.authorId === data.user.id || data.canModerate)}
+                                                    <Button transparent class="!text-xs !py-1 !px-2 text-red-300" onclick={() => deleteNote(note)}>Delete</Button>
+                                                {/if}
+                                            </div>
                                         </div>
                                     {/each}
                                     {#each pendingNotes.filter((note) => note.eventKey === eventKey && note.matchKey === selectedMatchKey && note.teamNumber === matchTeam.teamNumber) as note (note.id)}
-                                        <div class="border border-amber-500/70 p-3">
-                                            <p class="text-xs text-amber-300 mb-1">Saved locally · waiting to sync</p>
+                                        <div class="border {note.failedReason ? 'border-red-500/80' : 'border-amber-500/70'} p-3">
+                                            <p class="text-xs {note.failedReason ? 'text-red-300' : 'text-amber-300'} mb-1">
+                                                {note.failedReason ? `Sync failed: ${note.failedReason}` : "Saved locally · waiting to sync"}
+                                            </p>
                                             <p class="whitespace-pre-wrap">{note.content}</p>
                                             <Button transparent onclick={() => removePending(note.id)}>Remove Local Draft</Button>
                                         </div>
@@ -404,10 +529,20 @@
                     {#if teamSubmissions.length}
                         <h3 class="font-semibold pt-2">Team form responses</h3>
                         {#each teamSubmissions as submission}
-                            <article class="border-l-4 border-green-600 pl-3 py-2">
+                            {@const form = forms.find((item) => item.id === submission.formId)}
+                            <article class="border-l-4 border-green-600 pl-3 py-2 space-y-1">
+                                <p class="font-semibold text-sm">{form?.title ?? "Deleted form"}</p>
                                 <p class="text-xs text-gray-400">{new Date(submission.createdAt).toLocaleString()}</p>
                                 {#each Object.entries(submission.answers) as [questionId, answer]}
-                                    <p class="text-sm"><span class="font-semibold">{questionId}:</span> {answer}</p>
+                                    {@const q = questionFor(submission.formId, questionId)}
+                                    <div class="text-sm">
+                                        <span class="font-semibold">{q?.label ?? "Question"}:</span>
+                                        {#if isImageAnswer(submission.formId, questionId, answer)}
+                                            <img src={String(answer)} alt="Scouting submission upload" class="mt-1 max-h-48 border border-gray-500" />
+                                        {:else}
+                                            <span> {answer}</span>
+                                        {/if}
+                                    </div>
                                 {/each}
                             </article>
                         {/each}

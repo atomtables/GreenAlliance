@@ -1,30 +1,43 @@
-import type { RequestHandler } from "@sveltejs/kit";
-import { and, eq } from "drizzle-orm";
+import type { RequestHandler } from "./$types";
+import { and, desc, eq } from "drizzle-orm";
 import { db } from "$lib/server/db";
 import { scoutingPlans, users } from "$lib/server/db/schema";
-import { requireScoutingPermission, scoutingId, validEventKey } from "$lib/server/scouting";
-import { Permission, Role } from "$lib/types/types";
+import { canModerateScouting, requireScoutingPermission, scoutingId, validEventKey, validMatchKey } from "$lib/server/scouting";
+import { Permission } from "$lib/types/types";
 
-const validMatchKey = (value: unknown): value is string =>
-    typeof value === "string" && /^\d{4}[a-z0-9_-]+_[a-z]+\d+(?:m\d+)?$/i.test(value);
-
-const validPlan = (body: any) =>
-    body && validEventKey(body.eventKey) && validMatchKey(body.matchKey) &&
-    typeof body.fieldImage === "string" &&
-    (body.fieldImage === "/scouting/example-field.svg" ||
-        /^\/api\/scouting\/media\/[0-9a-f-]{36}$/i.test(body.fieldImage)) &&
-    Array.isArray(body.robots) && body.robots.length <= 12 &&
-    body.robots.every((robot: any) => robot && /^\d{1,6}$/.test(robot.teamNumber) &&
-        ["red", "blue"].includes(robot.alliance) && Number.isFinite(robot.x) && Number.isFinite(robot.y) &&
-        robot.x >= 0 && robot.x <= 1 && robot.y >= 0 && robot.y <= 1) &&
-    Array.isArray(body.obstacles) && body.obstacles.length <= 40 &&
-    body.obstacles.every((item: unknown) => typeof item === "string" && item.length <= 100) &&
-    Array.isArray(body.annotations) && body.annotations.length <= 100 &&
-    body.annotations.every((annotation: any) => annotation && ["pen", "laser", "highlighter"].includes(annotation.tool) &&
-        /^#[0-9a-f]{6}$/i.test(annotation.color) && Array.isArray(annotation.points) &&
-        annotation.points.length <= 5000 && annotation.points.every((point: any) =>
-            Number.isFinite(point.x) && Number.isFinite(point.y) &&
-            point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1));
+const validPlan = (body: any) => {
+    if (!body || !validEventKey(body.eventKey) || !validMatchKey(body.matchKey)) return false;
+    if (typeof body.fieldImage !== "string" ||
+        (body.fieldImage !== "/scouting/example-field.svg" &&
+            !/^\/api\/scouting\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.fieldImage))) {
+        return false;
+    }
+    if (!Array.isArray(body.robots) || body.robots.length > 12) return false;
+    const seenTeams = new Set<string>();
+    for (const robot of body.robots) {
+        if (!robot || typeof robot !== "object" || typeof robot.teamNumber !== "string" ||
+            !/^\d{1,6}$/.test(robot.teamNumber) || seenTeams.has(robot.teamNumber) ||
+            !["red", "blue"].includes(robot.alliance) || !Number.isFinite(robot.x) || !Number.isFinite(robot.y) ||
+            robot.x < 0 || robot.x > 1 || robot.y < 0 || robot.y > 1) return false;
+        seenTeams.add(robot.teamNumber);
+    }
+    if (!Array.isArray(body.obstacles) || body.obstacles.length > 40 ||
+        body.obstacles.some((item: unknown) => typeof item !== "string" || item.length > 100)) {
+        return false;
+    }
+    if (!Array.isArray(body.annotations) || body.annotations.length > 100) return false;
+    for (const annotation of body.annotations) {
+        if (!annotation || typeof annotation !== "object" ||
+            !["pen", "laser", "highlighter"].includes(annotation.tool) ||
+            typeof annotation.color !== "string" || !/^#[0-9a-f]{6}$/i.test(annotation.color) ||
+            !Array.isArray(annotation.points) || annotation.points.length > 5000) return false;
+        for (const point of annotation.points) {
+            if (!point || typeof point !== "object" || !Number.isFinite(point.x) || !Number.isFinite(point.y) ||
+                point.x < 0 || point.x > 1 || point.y < 0 || point.y > 1) return false;
+        }
+    }
+    return true;
+};
 
 export const GET: RequestHandler = async ({ locals, url }) => {
     const denied = requireScoutingPermission(locals.user, [
@@ -42,7 +55,8 @@ export const GET: RequestHandler = async ({ locals, url }) => {
         authorFirstName: users.firstName,
         authorLastName: users.lastName,
     }).from(scoutingPlans).leftJoin(users, eq(scoutingPlans.authorId, users.id))
-        .where(and(eq(scoutingPlans.eventKey, eventKey), eq(scoutingPlans.matchKey, matchKey), eq(scoutingPlans.deleted, false)));
+        .where(and(eq(scoutingPlans.eventKey, eventKey), eq(scoutingPlans.matchKey, matchKey), eq(scoutingPlans.deleted, false)))
+        .orderBy(desc(scoutingPlans.updatedAt));
     return Response.json(rows.map(({ plan, ...author }) => ({ ...plan, author })));
 };
 
@@ -57,15 +71,26 @@ export const POST: RequestHandler = async ({ locals, request }) => {
         return Response.json({ error: "Invalid plan id" }, { status: 400 });
     }
     if (body.id) {
+        const [existing] = await db.select({
+            id: scoutingPlans.id,
+            authorId: scoutingPlans.authorId,
+            eventKey: scoutingPlans.eventKey,
+            matchKey: scoutingPlans.matchKey,
+        }).from(scoutingPlans).where(and(eq(scoutingPlans.id, body.id), eq(scoutingPlans.deleted, false)));
+        if (!existing) return Response.json({ error: "Plan not found" }, { status: 404 });
+        if (!canModerateScouting(locals.user) && existing.authorId !== locals.user!.id) {
+            return Response.json({ error: "Plan not owned by you" }, { status: 403 });
+        }
+        if (existing.eventKey !== body.eventKey || existing.matchKey !== body.matchKey) {
+            return Response.json({ error: "Cannot move plan to a different event or match" }, { status: 400 });
+        }
         const [plan] = await db.update(scoutingPlans).set({
             fieldImage: body.fieldImage, robots: body.robots, obstacles: body.obstacles,
             annotations: body.annotations, updatedAt: new Date(),
-        } as Partial<typeof scoutingPlans.$inferInsert>).where(and(
-            eq(scoutingPlans.id, body.id), eq(scoutingPlans.authorId, locals.user!.id),
-            eq(scoutingPlans.deleted, false),
-        )).returning({ id: scoutingPlans.id });
-        if (!plan) return Response.json({ error: "Plan not found or not owned by you" }, { status: 403 });
-        return Response.json({ success: true, id: plan.id });
+        } as Partial<typeof scoutingPlans.$inferInsert>)
+            .where(eq(scoutingPlans.id, existing.id))
+            .returning({ id: scoutingPlans.id, updatedAt: scoutingPlans.updatedAt });
+        return Response.json({ success: true, id: plan.id, updatedAt: plan.updatedAt });
     }
 
     const id = crypto.randomUUID();
@@ -73,8 +98,8 @@ export const POST: RequestHandler = async ({ locals, request }) => {
         id, eventKey: body.eventKey, matchKey: body.matchKey, authorId: locals.user!.id,
         fieldImage: body.fieldImage, robots: body.robots, obstacles: body.obstacles,
         annotations: body.annotations,
-    } as typeof scoutingPlans.$inferInsert).returning({ id: scoutingPlans.id });
-    return Response.json({ success: true, id: plan.id }, { status: 201 });
+    } as typeof scoutingPlans.$inferInsert).returning({ id: scoutingPlans.id, updatedAt: scoutingPlans.updatedAt });
+    return Response.json({ success: true, id: plan.id, updatedAt: plan.updatedAt }, { status: 201 });
 };
 
 export const DELETE: RequestHandler = async ({ locals, url }) => {
@@ -82,13 +107,13 @@ export const DELETE: RequestHandler = async ({ locals, url }) => {
     if (denied) return denied;
     const id = url.searchParams.get("id");
     if (!scoutingId(id)) return Response.json({ error: "Invalid plan id" }, { status: 400 });
-    const isModerator = locals.user!.role === Role.administrator ||
-        locals.user!.permissions.includes(Permission.scouting_moderate);
-    const condition = isModerator
-        ? eq(scoutingPlans.id, id)
-        : and(eq(scoutingPlans.id, id), eq(scoutingPlans.authorId, locals.user!.id));
-    const [plan] = await db.update(scoutingPlans).set({ deleted: true, updatedAt: new Date() } as Partial<typeof scoutingPlans.$inferInsert>)
-        .where(and(condition, eq(scoutingPlans.deleted, false))).returning({ id: scoutingPlans.id });
-    if (!plan) return Response.json({ error: "Plan not found or not owned by you" }, { status: 404 });
+    const [existing] = await db.select({ id: scoutingPlans.id, authorId: scoutingPlans.authorId })
+        .from(scoutingPlans).where(and(eq(scoutingPlans.id, id), eq(scoutingPlans.deleted, false)));
+    if (!existing) return Response.json({ error: "Plan not found" }, { status: 404 });
+    if (!canModerateScouting(locals.user) && existing.authorId !== locals.user!.id) {
+        return Response.json({ error: "You can only delete your own plans" }, { status: 403 });
+    }
+    await db.update(scoutingPlans).set({ deleted: true, updatedAt: new Date() } as Partial<typeof scoutingPlans.$inferInsert>)
+        .where(and(eq(scoutingPlans.id, existing.id), eq(scoutingPlans.deleted, false)));
     return Response.json({ success: true });
 };

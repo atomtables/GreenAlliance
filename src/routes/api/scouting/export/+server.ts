@@ -34,7 +34,11 @@ export const GET: RequestHandler = async ({ locals, url }) => {
         )),
         db.select().from(scoutingMedia).where(includeDeleted ? undefined : eq(scoutingMedia.deleted, false)),
     ]);
-    const payload = JSON.stringify({ exportedAt: new Date().toISOString(), eventKey, forms, submissions, notes, plans, summaries, media }, null, 2);
+    const isModerator = canModerateScouting(locals.user);
+    const exportedMedia = isModerator
+        ? media
+        : media.map(({ filePath: _filePath, ...rest }) => ({ ...rest, url: `/api/scouting/media/${rest.id}` }));
+    const payload = JSON.stringify({ exportedAt: new Date().toISOString(), eventKey, forms, submissions, notes, plans, summaries, media: exportedMedia }, null, 2);
     return new Response(payload, {
         headers: {
             "Content-Type": "application/json; charset=utf-8",

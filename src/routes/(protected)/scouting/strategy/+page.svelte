@@ -14,6 +14,7 @@
     type Plan = {
         id: string; eventKey: string; matchKey: string; authorId: string; fieldImage: string;
         robots: Robot[]; obstacles: string[]; annotations: Annotation[];
+        createdAt: string; updatedAt: string;
         author?: { authorUsername?: string; authorFirstName?: string; authorLastName?: string };
     };
 
@@ -49,8 +50,11 @@
     const selectedMatch = $derived(matches.find((match) => match.key === selectedMatchKey) ?? null);
     const selectedPlan = $derived(plans.find((plan) => plan.id === selectedPlanId) ?? null);
     const ownPlan = $derived(plans.find((plan) => plan.authorId === data.user.id) ?? null);
-    const canEdit = $derived(Boolean(data.canPerform && (!selectedPlan || selectedPlan.authorId === data.user.id)));
-    const obstacles = $derived(obstaclesText.split("\n").map((item) => item.trim()).filter(Boolean));
+    const canEdit = $derived(Boolean(
+        data.canModerate ||
+        (data.canPerform && (!selectedPlan || selectedPlan.authorId === data.user.id)),
+    ));
+    const obstacles = $derived(obstaclesText.split("\n").map((item) => item.trim().slice(0, 100)).filter(Boolean).slice(0, 40));
     const labelForMatch = (match: Match) => {
         const label = match.comp_level === "qm" ? "Qual" : match.comp_level.toUpperCase();
         return `${label} ${match.set_number > 1 ? `${match.set_number}-` : ""}${match.match_number}`;
@@ -83,6 +87,12 @@
     async function loadEventMatches() {
         if (!eventKey) {
             matches = [];
+            selectedMatchKey = "";
+            plans = [];
+            selectedPlanId = "";
+            robots = [];
+            annotations = [];
+            obstaclesText = "";
             return;
         }
         matches = await request(`/api/scouting/events/${encodeURIComponent(eventKey)}/matches`);
@@ -90,10 +100,13 @@
         await loadPlans();
     }
 
-    async function loadPlans() {
+    const localDraftKey = (event: string, match: string) => `scouting-plan-${data.user.id}-${event}-${match}`;
+
+    async function loadPlans(preferPlanId?: string) {
         if (!eventKey || !selectedMatchKey) return;
         plans = await request(`/api/scouting/plans?eventKey=${encodeURIComponent(eventKey)}&matchKey=${encodeURIComponent(selectedMatchKey)}`);
-        const own = plans.find((plan) => plan.authorId === data.user.id);
+        const preferred = preferPlanId ? plans.find((plan) => plan.id === preferPlanId) : null;
+        const own = preferred ?? plans.find((plan) => plan.authorId === data.user.id) ?? null;
         if (own) {
             selectedPlanId = own.id;
             showPlan(own);
@@ -101,21 +114,22 @@
             selectedPlanId = "";
             resetDraft();
         }
-        const localKey = `scouting-plan-${data.user.id}-${eventKey}-${selectedMatchKey}`;
+        const key = localDraftKey(eventKey, selectedMatchKey);
         try {
-            const localValue = localStorage.getItem(localKey);
+            const localValue = localStorage.getItem(key);
             if (localValue) {
                 const localPlan = JSON.parse(localValue);
+                if (localPlan.synced) return;
                 const savedAt = new Date(localPlan.savedAt).getTime();
                 const serverUpdatedAt = own ? new Date(own.updatedAt).getTime() : 0;
                 if (Number.isFinite(savedAt) && savedAt > serverUpdatedAt) {
-                    selectedPlanId = own?.id ?? "";
+                    selectedPlanId = localPlan.id ?? own?.id ?? "";
                     fieldImage = localPlan.fieldImage;
                     robots = localPlan.robots;
                     keyboardRobot = robots[0]?.teamNumber ?? "";
                     obstaclesText = localPlan.obstacles.join("\n");
                     annotations = localPlan.annotations;
-                    statusMessage = "Showing your newer local strategy draft.";
+                    statusMessage = "Showing your unsynced local strategy draft.";
                 }
             }
         } catch (error) {
@@ -151,15 +165,17 @@
     }
 
     async function persistPlan(createCopy = false) {
-        if (!selectedMatch || !eventKey || !data.canPerform) return;
+        if (!selectedMatch || !eventKey || (!data.canPerform && !data.canModerate)) return;
         const body: Partial<Plan> & { eventKey: string; matchKey: string; fieldImage: string; robots: Robot[]; obstacles: string[]; annotations: Annotation[] } = {
             eventKey, matchKey: selectedMatch.key, fieldImage, robots, obstacles, annotations,
         };
-        if (!createCopy && selectedPlan?.authorId === data.user.id) body.id = selectedPlan.id;
-        const localDraft = { ...body, authorId: data.user.id, savedAt: new Date().toISOString() };
-        const localKey = `scouting-plan-${data.user.id}-${eventKey}-${selectedMatch.key}`;
+        if (!createCopy && selectedPlan && (selectedPlan.authorId === data.user.id || data.canModerate)) {
+            body.id = selectedPlan.id;
+        }
+        const key = localDraftKey(eventKey, selectedMatch.key);
+        const localDraft = { ...body, authorId: data.user.id, savedAt: new Date().toISOString(), synced: false };
         try {
-            localStorage.setItem(localKey, JSON.stringify(localDraft));
+            localStorage.setItem(key, JSON.stringify(localDraft));
         } catch (error) {
             errorMessage = `Unable to save a local copy: ${error instanceof Error ? error.message : "storage unavailable"}`;
             return;
@@ -174,9 +190,10 @@
             const result = await request("/api/scouting/plans", {
                 method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
             });
+            // Remove unsynced local draft so clock skew never re-triggers draft restore/re-POST loops
+            localStorage.removeItem(key);
             statusMessage = "Strategy saved to the server.";
-            await loadPlans();
-            if (result.id) selectedPlanId = result.id;
+            await loadPlans(result.id);
         } catch (error) {
             errorMessage = `Strategy remains saved locally; server sync failed: ${error instanceof Error ? error.message : "request failed"}`;
         }
@@ -184,18 +201,27 @@
 
     async function syncLocalPlan() {
         if (!navigator.onLine || !selectedMatch || !data.canPerform) return;
-        const key = `scouting-plan-${data.user.id}-${eventKey}-${selectedMatch.key}`;
+        const key = localDraftKey(eventKey, selectedMatch.key);
         const saved = localStorage.getItem(key);
         if (!saved) return;
         const localPlan = JSON.parse(saved);
-        if (new Date(localPlan.savedAt).getTime() <= (ownPlan ? new Date(ownPlan.updatedAt).getTime() : 0)) return;
+        if (localPlan.synced) return;
+        const targetId = localPlan.id ?? ownPlan?.id;
         const result = await request("/api/scouting/plans", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ...localPlan, id: ownPlan?.id }),
+            body: JSON.stringify({
+                eventKey: localPlan.eventKey,
+                matchKey: localPlan.matchKey,
+                fieldImage: localPlan.fieldImage,
+                robots: localPlan.robots,
+                obstacles: localPlan.obstacles,
+                annotations: localPlan.annotations,
+                ...(targetId ? { id: targetId } : {}),
+            }),
         });
+        localStorage.removeItem(key);
         statusMessage = "Your locally saved strategy is synced.";
-        await loadPlans();
-        selectedPlanId = result.id ?? ownPlan?.id ?? "";
+        await loadPlans(result.id ?? targetId);
     }
 
     function pointFromEvent(event: PointerEvent) {
@@ -213,6 +239,10 @@
             movingTeam = robotElement.getAttribute("data-robot");
             fieldWrapper.setPointerCapture(event.pointerId);
             event.preventDefault();
+            return;
+        }
+        if (annotations.length >= 100) {
+            errorMessage = "Maximum of 100 annotation strokes reached. Clear drawings to continue.";
             return;
         }
         const point = pointFromEvent(event);
@@ -248,28 +278,53 @@
         });
     }
 
+    function drawAnnotations(context: CanvasRenderingContext2D, width: number, height: number, list: Annotation[], scale = 1) {
+        for (const annotation of list) {
+            if (!annotation.points.length) continue;
+            context.save();
+            context.strokeStyle = annotation.color;
+            context.fillStyle = annotation.color;
+            context.lineCap = "round";
+            context.lineJoin = "round";
+            if (annotation.tool === "highlighter") {
+                context.globalAlpha = 0.3;
+                context.lineWidth = 18 * scale;
+            } else if (annotation.tool === "laser") {
+                context.globalAlpha = 0.9;
+                context.lineWidth = 4 * scale;
+                context.shadowColor = annotation.color;
+                context.shadowBlur = 12 * scale;
+                context.setLineDash([8 * scale, 6 * scale]);
+            } else {
+                context.globalAlpha = 1;
+                context.lineWidth = 3 * scale;
+            }
+            if (annotation.points.length === 1) {
+                const p = annotation.points[0];
+                context.beginPath();
+                context.arc(p.x * width, p.y * height, Math.max(2, context.lineWidth / 2), 0, Math.PI * 2);
+                context.fill();
+            } else {
+                context.beginPath();
+                context.moveTo(annotation.points[0].x * width, annotation.points[0].y * height);
+                for (const point of annotation.points.slice(1)) context.lineTo(point.x * width, point.y * height);
+                context.stroke();
+            }
+            context.restore();
+        }
+    }
+
     function redraw() {
         if (!canvas || !fieldWrapper) return;
         const bounds = fieldWrapper.getBoundingClientRect();
+        if (!bounds.width || !bounds.height) return;
         const ratio = window.devicePixelRatio || 1;
         canvas.width = bounds.width * ratio;
         canvas.height = bounds.height * ratio;
         const context = canvas.getContext("2d");
         if (!context) return;
         context.scale(ratio, ratio);
-        for (const annotation of annotations) {
-            if (!annotation.points.length) continue;
-            context.beginPath();
-            context.moveTo(annotation.points[0].x * bounds.width, annotation.points[0].y * bounds.height);
-            for (const point of annotation.points.slice(1)) context.lineTo(point.x * bounds.width, point.y * bounds.height);
-            context.strokeStyle = annotation.color;
-            context.globalAlpha = annotation.tool === "highlighter" ? 0.3 : 1;
-            context.lineWidth = annotation.tool === "highlighter" ? 18 : annotation.tool === "laser" ? 4 : 3;
-            context.lineCap = "round";
-            context.lineJoin = "round";
-            context.stroke();
-        }
-        context.globalAlpha = 1;
+        drawAnnotations(context, bounds.width, bounds.height, annotations, 1);
     }
 
     async function uploadFieldImage(file?: File) {
@@ -301,19 +356,7 @@
                 return;
             }
             context.drawImage(image, 0, 0, exportCanvas.width, exportCanvas.height);
-            for (const annotation of plan.annotations) {
-                if (!annotation.points.length) continue;
-                context.beginPath();
-                context.moveTo(annotation.points[0].x * exportCanvas.width, annotation.points[0].y * exportCanvas.height);
-                for (const point of annotation.points.slice(1)) context.lineTo(point.x * exportCanvas.width, point.y * exportCanvas.height);
-                context.strokeStyle = annotation.color;
-                context.globalAlpha = annotation.tool === "highlighter" ? 0.3 : 1;
-                context.lineWidth = annotation.tool === "highlighter" ? 30 : annotation.tool === "laser" ? 7 : 5;
-                context.lineCap = "round";
-                context.lineJoin = "round";
-                context.stroke();
-            }
-            context.globalAlpha = 1;
+            drawAnnotations(context, exportCanvas.width, exportCanvas.height, plan.annotations, 1.7);
             for (const robot of plan.robots) {
                 context.beginPath();
                 context.arc(robot.x * exportCanvas.width, robot.y * exportCanvas.height, 28, 0, Math.PI * 2);
@@ -336,8 +379,8 @@
                 context.fillText(obstacle, 20, 32 + index * 32);
             });
             exportCanvas.toBlob((blob) => {
-            if (blob) download(blob, `scouting-${plan.matchKey}-${plan.authorId}.png`);
-            else errorMessage = "Unable to export strategy image";
+                if (blob) download(blob, `scouting-${plan.matchKey}-${plan.authorId}.png`);
+                else errorMessage = "Unable to export strategy image";
             }, "image/png");
         };
         image.onerror = () => errorMessage = "Unable to load field image for export";
@@ -345,19 +388,20 @@
     }
 
     function download(blob: Blob, filename: string) {
+        const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
-        link.href = URL.createObjectURL(blob);
+        link.href = url;
         link.download = filename;
         link.click();
-        URL.revokeObjectURL(link.href);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     async function deletePlan(plan: Plan) {
-        if (!await confirmDialog(`Soft-delete ${plan.authorId === data.user.id ? "your" : "this"} strategy? It remains available to moderators.`)) return;
+        if (!await confirmDialog("Delete strategy", `Soft-delete ${plan.authorId === data.user.id ? "your" : "this"} strategy? It remains available to moderators.`)) return;
         try {
             await request(`/api/scouting/plans?id=${encodeURIComponent(plan.id)}`, { method: "DELETE" });
             if (plan.authorId === data.user.id) {
-                localStorage.removeItem(`scouting-plan-${data.user.id}-${eventKey}-${plan.matchKey}`);
+                localStorage.removeItem(localDraftKey(eventKey, plan.matchKey));
             }
             statusMessage = "Strategy marked deleted.";
             await loadPlans();
@@ -367,7 +411,9 @@
     }
 
     function planActions(plan: Plan) {
-        const actions = ["Create a copy", "Export as JSON", "Export as PNG"];
+        const actions: string[] = [];
+        if (data.canPerform || data.canModerate) actions.push("Create a copy");
+        actions.push("Export as JSON", "Export as PNG");
         if (plan.authorId === data.user.id || data.canModerate) actions.push("Delete");
         return actions;
     }
@@ -387,16 +433,21 @@
         if (canvas && fieldWrapper) requestAnimationFrame(redraw);
     });
 
-    onMount(() => {
+    $effect(() => {
+        const el = fieldWrapper;
+        if (!el) return;
         const observer = new ResizeObserver(() => redraw());
-        if (fieldWrapper) observer.observe(fieldWrapper);
+        observer.observe(el);
+        return () => observer.disconnect();
+    });
+
+    onMount(() => {
         const onOnline = () => void syncLocalPlan().catch((error) =>
             errorMessage = error instanceof Error ? error.message : "Unable to sync local strategy");
         window.addEventListener("online", onOnline);
         void loadEvents().then(() => syncLocalPlan()).catch((error) =>
             errorMessage = error instanceof Error ? error.message : "Unable to sync local strategy");
         return () => {
-            observer.disconnect();
             window.removeEventListener("online", onOnline);
         };
     });
@@ -417,9 +468,9 @@
         <aside class="border border-gray-600 bg-gray-700/40 p-3 space-y-3">
             <h2 class="text-lg font-bold">Incoming Match</h2>
             <div class="flex gap-2 items-end">
-                <label class="flex-1 text-sm">Year
+                <div class="flex-1">
                     <Input name="Year" type="number" min="1992" max={new Date().getFullYear() + 1} bind:value={year} />
-                </label>
+                </div>
                 <Button onclick={loadEvents}>Load</Button>
             </div>
             <label class="block text-sm">Event
@@ -431,13 +482,15 @@
             </label>
             <div class="max-h-[55vh] overflow-y-auto space-y-1">
                 {#each matches as match (match.key)}
-                    <Button transparent class="!justify-start !w-full text-left {selectedMatchKey === match.key ? '!bg-green-800/60' : ''}"
+                    <Button transparent class="!justify-start !w-full !text-left !normal-case !font-normal {selectedMatchKey === match.key ? '!bg-green-800/60' : ''}"
                         onclick={() => selectMatch(match.key)}>
-                        <span>{labelForMatch(match)}</span>
-                        <span class="block text-xs text-gray-300">
-                            R: {match.alliances.red.team_keys.map((team) => team.replace(/^frc/i, "")).join(" · ")}<br />
-                            B: {match.alliances.blue.team_keys.map((team) => team.replace(/^frc/i, "")).join(" · ")}
-                        </span>
+                        <div class="w-full text-left">
+                            <span class="block font-bold">{labelForMatch(match)}</span>
+                            <span class="block text-xs text-gray-300">
+                                R: {match.alliances.red.team_keys.map((team) => team.replace(/^frc/i, "")).join(" · ")}<br />
+                                B: {match.alliances.blue.team_keys.map((team) => team.replace(/^frc/i, "")).join(" · ")}
+                            </span>
+                        </div>
                     </Button>
                 {/each}
             </div>
@@ -482,7 +535,7 @@
                                 <canvas bind:this={canvas} class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
                                 {#each robots as robot (robot.teamNumber)}
                                     <div data-robot={robot.teamNumber}
-                                        class="absolute z-10 grid h-10 w-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-white text-xs font-bold text-white shadow-lg cursor-move {robot.alliance === 'red' ? 'bg-red-700' : 'bg-blue-700'}"
+                                        class="absolute z-10 grid h-10 w-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-white text-xs font-bold text-white shadow-lg {canEdit ? 'cursor-move' : 'cursor-default'} {robot.alliance === 'red' ? 'bg-red-700' : 'bg-blue-700'}"
                                         style={`left:${robot.x * 100}%;top:${robot.y * 100}%`}>
                                         {robot.teamNumber}
                                     </div>
@@ -494,15 +547,15 @@
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
                                 <span class="text-sm font-semibold">Tool:</span>
-                                <Button transparent class={selectedTool === "pen" ? "!bg-neutral-400/50" : ""} onclick={() => selectedTool = "pen"}>Pen</Button>
-                                <Button transparent class={selectedTool === "laser" ? "!bg-neutral-400/50" : ""} onclick={() => selectedTool = "laser"}>Laser</Button>
-                                <Button transparent class={selectedTool === "highlighter" ? "!bg-neutral-400/50" : ""} onclick={() => selectedTool = "highlighter"}>Highlighter</Button>
-                                <input type="color" aria-label="Annotation color" bind:value={selectedColor} class="h-10 w-12 bg-transparent" />
-                                <Button transparent onclick={() => annotations = []}>Clear Drawings</Button>
+                                <Button transparent disabled={!canEdit} class={selectedTool === "pen" ? "!bg-neutral-400/50" : ""} onclick={() => selectedTool = "pen"}>Pen</Button>
+                                <Button transparent disabled={!canEdit} class={selectedTool === "laser" ? "!bg-neutral-400/50" : ""} onclick={() => selectedTool = "laser"}>Laser</Button>
+                                <Button transparent disabled={!canEdit} class={selectedTool === "highlighter" ? "!bg-neutral-400/50" : ""} onclick={() => selectedTool = "highlighter"}>Highlighter</Button>
+                                <input type="color" aria-label="Annotation color" bind:value={selectedColor} disabled={!canEdit} class="h-10 w-12 bg-transparent disabled:opacity-40" />
+                                <Button transparent disabled={!canEdit} onclick={() => annotations = []}>Clear Drawings</Button>
                             </div>
                             {#if robots.length}
                                 <label class="text-sm">Keyboard robot position
-                                    <select bind:value={keyboardRobot} class="ml-2 p-2 bg-gray-100 dark:bg-gray-900 border border-gray-600">
+                                    <select bind:value={keyboardRobot} disabled={!canEdit} class="ml-2 p-2 bg-gray-100 dark:bg-gray-900 border border-gray-600 disabled:opacity-50">
                                         {#each robots as robot}<option value={robot.teamNumber}>{robot.alliance} · {robot.teamNumber}</option>{/each}
                                     </select>
                                     <span class="ml-2 text-xs text-gray-300">Focus the field and use arrow keys; Shift moves farther.</span>

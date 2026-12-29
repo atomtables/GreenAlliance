@@ -4,7 +4,7 @@
 </script>
 
 <div class="h-full flex flex-col">
-    <nav class="bg-green-700 dark:bg-green-900 flex flex-row overflow-x-auto">
+    <nav class="bg-green-300 dark:bg-green-900 flex flex-row overflow-x-auto">
         <HeaderTab name="Team Data" href="/scouting/team-data" activeUrl="/scouting/team-data" showOnAuth />
         <HeaderTab name="Tracking" href="/scouting/tracking" activeUrl="/scouting/tracking" showOnAuth />
         <HeaderTab name="Strategy" href="/scouting/strategy" activeUrl="/scouting/strategy" showOnAuth />

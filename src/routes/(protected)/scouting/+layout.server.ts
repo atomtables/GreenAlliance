@@ -1,9 +1,13 @@
-import { error } from "@sveltejs/kit";
+import { redirect } from "@sveltejs/kit";
+import type { LayoutServerLoad } from "./$types";
 import { Permission, Role } from "$lib/types/types";
 
-export const load = ({ locals }: any) => {
+export const load: LayoutServerLoad = ({ locals }) => {
     const user = locals.user;
-    if (!user) error(401, "Authentication required");
+    if (!user) return redirect(302, "/account/signin");
+    if (!user.permissions.includes(Permission.exist)) {
+        return redirect(302, "/home?nopermission=true");
+    }
     const permissions = [
         Permission.scouting,
         Permission.scouting_perform,
@@ -11,7 +15,7 @@ export const load = ({ locals }: any) => {
         Permission.scouting_moderate,
     ];
     if (user.role !== Role.administrator && !permissions.some((permission) => user.permissions.includes(permission))) {
-        error(403, "Scouting permission required");
+        return redirect(302, "/home?nopermission=true");
     }
     return {
         user,

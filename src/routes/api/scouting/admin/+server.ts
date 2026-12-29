@@ -9,7 +9,9 @@ export const GET: RequestHandler = async ({ locals }) => {
     const denied = requireScoutingPermission(locals.user, [Permission.scouting_moderate]);
     if (denied) return denied;
     const [forms, submissions, notes, plans, summaries, media] = await Promise.all([
-        db.select().from(scoutingForms).orderBy(asc(scoutingForms.createdAt)),
+        db.select({
+            item: scoutingForms, username: users.username,
+        }).from(scoutingForms).leftJoin(users, eq(users.id, scoutingForms.createdBy)).orderBy(asc(scoutingForms.createdAt)),
         db.select({
             item: scoutingSubmissions, username: users.username,
         }).from(scoutingSubmissions).leftJoin(users, eq(users.id, scoutingSubmissions.authorId)).orderBy(asc(scoutingSubmissions.createdAt)),

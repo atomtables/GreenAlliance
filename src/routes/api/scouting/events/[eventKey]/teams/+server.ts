@@ -1,4 +1,4 @@
-import type { RequestHandler } from "@sveltejs/kit";
+import type { RequestHandler } from "./$types";
 import { Permission } from "$lib/types/types";
 import { fetchTba, requireScoutingPermission, tbaError, validEventKey } from "$lib/server/scouting";
 
