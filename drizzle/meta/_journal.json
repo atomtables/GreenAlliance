@@ -8,6 +8,13 @@
       "when": 1788900907062,
       "tag": "0000_stiff_prowler",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798149049266,
+      "tag": "0001_scouting",
+      "breakpoints": true
     }
   ]
 }

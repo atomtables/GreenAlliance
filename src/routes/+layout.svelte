@@ -118,6 +118,26 @@
                 { name: "Announcements", url: "/messages/announcements" },
             ].filter(v=>v)}
         />
+        {#if data.user && (data.user.role === Role.administrator || data.user.permissions.some(permission => [
+            Permission.scouting,
+            Permission.scouting_perform,
+            Permission.scouting_manage,
+            Permission.scouting_moderate,
+        ].includes(permission)))}
+            <HeaderTab
+                name="Scouting"
+                activeUrl="/scouting"
+                showOnAuth
+                isDropdown
+                elements={[
+                    { name: "Team Data", url: "/scouting/team-data" },
+                    { name: "Tracking", url: "/scouting/tracking" },
+                    { name: "Strategy", url: "/scouting/strategy" },
+                    (data.user.role === Role.administrator || data.user.permissions.includes(Permission.scouting_moderate))
+                        && { name: "Scouting Admin", url: "/scouting/admin" },
+                ].filter(v=>v)}
+            />
+        {/if}
         </div>
     </div>
 </header>

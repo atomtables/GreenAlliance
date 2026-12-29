@@ -46,6 +46,9 @@ export const GET: RequestHandler = async ({ params, locals }) => {
     }
 
     let relativePath = decodedSegments.join("/");
+    if (decodedSegments[0] === uploadSubdirs.scouting) {
+        return new Response(JSON.stringify({ error: "Access denied" }), { status: 403 });
+    }
     if (decodedSegments[0] === uploadSubdirs.profilePictures) {
         if (decodedSegments.length !== 2) {
             return new Response(JSON.stringify({ error: "File not found" }), { status: 404 });

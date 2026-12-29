@@ -19,6 +19,11 @@ export const routeRules: RouteRule[] = [
     { path: "/meetings/calendar", auth: true, permissions: [Permission.exist, Permission.calendar] },
     { path: "/users", auth: true, permissions: [Permission.exist, Permission.users] },
     { path: "/messages/chat", auth: true, permissions: [Permission.exist, Permission.message] },
+    { path: "/scouting", auth: true, permissions: [Permission.exist] },
+    { path: "/scouting/team-data", auth: true, permissions: [Permission.exist] },
+    { path: "/scouting/tracking", auth: true, permissions: [Permission.exist] },
+    { path: "/scouting/strategy", auth: true, permissions: [Permission.exist] },
+    { path: "/scouting/admin", auth: true, permissions: [Permission.exist, Permission.scouting_moderate] },
 
     { path: "/api/meetings", auth: true, permissions: [Permission.exist, Permission.calendar_moderate], methods: ["PUT", "DELETE"] },
     { path: "/api/users/joincodes", auth: true, permissions: [Permission.exist, Permission.users_modify], methods: ["PUT", "DELETE"] },
