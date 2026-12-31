@@ -2,7 +2,7 @@ export { json } from './schema/common';
 export { joincodes, subteams, users } from './schema/users';
 export { meetingAttendees, meetings } from './schema/meetings';
 export { session } from './schema/session';
-export { announcements } from './schema/announcements';
+export { announcements, announcementChannels, announcementMetadata } from './schema/announcements';
 export { attachments } from './schema/attachments';
 export { files } from './schema/files';
 export { profilePictureTokens } from './schema/profilePictureTokens';

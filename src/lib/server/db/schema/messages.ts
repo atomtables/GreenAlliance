@@ -22,16 +22,19 @@ export const messages = pgTable("messages", {
     // was message edited?
     edited: boolean("edited").notNull().default(false),
     // previous message history (in case message was edited) (only for admins)
-    editHistory: json<{content: string, editedAt: string}[]>("edit_history").notNull().default([]),
+    editHistory: json<{content: string, editedAt: string, editedBy?: string}[]>("edit_history").notNull().default([]),
     // was message deleted?
     deleted: boolean("deleted").notNull().default(false),
     // attachments (array of attachment URL tokens)
     attachments: json<string[]>("attachments").notNull().default([]),
+    // Announcement comments reuse messages and point to their parent announcement.
+    replyToMessageId: varchar("reply_to_message_id", { length: 21 }).references((): any => messages.id, { onDelete: 'cascade' }),
 }, (table) => [
     // index by author for easy retrieval of user messages
     index("message_index_author").on(table.author),
     // index by chat for easy retrieval of chat messages
     index("message_index_chat").on(table.chatId),
+    index("message_index_reply_to").on(table.replyToMessageId),
 ]);
 
 export const chats = pgTable("chats", {

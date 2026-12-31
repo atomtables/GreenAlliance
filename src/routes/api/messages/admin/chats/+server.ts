@@ -1,10 +1,10 @@
 import { hasAdminAccess } from "$lib/server/admin/access";
 import { db } from "$lib/server/db";
-import { chats, chatParticipants, messages, users } from "$lib/server/db/schema";
+import { announcementChannels, chats, chatParticipants, messages, users } from "$lib/server/db/schema";
 import { normaliseMessageFromDatabase } from "$lib/types/messages";
 import { cleanUserFromDatabase } from "$lib/server/auth";
 import type { RequestHandler } from "@sveltejs/kit";
-import { desc, eq, count, and, ne } from "drizzle-orm";
+import { desc, eq, notInArray } from "drizzle-orm";
 
 // GET: List all chats for admin monitoring
 export const GET: RequestHandler = async ({ locals, url }) => {
@@ -15,8 +15,13 @@ export const GET: RequestHandler = async ({ locals, url }) => {
     const search = url.searchParams;
     const chatId = search.get("chatId");
 
+    const announcementChatIds = (await db.select({ chatId: announcementChannels.chatId }).from(announcementChannels)).map((c) => c.chatId);
+
     // If chatId is provided, return messages for that chat
     if (chatId) {
+        if (announcementChatIds.includes(chatId)) {
+            return new Response("Not Found", { status: 404 });
+        }
         const page = Math.max(1, parseInt(search.get("page") || "1"));
         const limit = Math.min(100, Math.max(1, parseInt(search.get("limit") || "50")));
         const offset = (page - 1) * limit;
@@ -45,8 +50,9 @@ export const GET: RequestHandler = async ({ locals, url }) => {
         return new Response(JSON.stringify({ messages: result, hasMore: rows.length === limit }), { status: 200 });
     }
 
-    // List all chats with participant info and last message
+    // List all chats with participant info and last message (excluding announcement channels)
     const allChats = await db.query.chats.findMany({
+        where: announcementChatIds.length > 0 ? notInArray(chats.id, announcementChatIds) : undefined,
         with: {
             participants: {
                 columns: { userId: true },
