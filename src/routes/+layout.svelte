@@ -8,7 +8,7 @@
     import { Permission, Role } from "$lib/types/types";
 
     let { data, children } = $props();
-    let { user, session } = data || {};
+    let { user, session } = $derived(data);
 
     let url = $derived(page.url.pathname);
     let isScrolled = $state(false);
@@ -114,7 +114,7 @@
             isDropdown
             elements={[
                 { name: "Messages", url: "/messages/chat" },
-                data.user?.permissions.includes(Permission.message_moderate) && data.user?.role >= Role.mentor && { name: "Message Log", url: "/messages/admin" },
+                (data.user?.permissions.includes(Permission.message_moderate) && data.user?.role >= Role.mentor && { name: "Message Log", url: "/messages/admin" }) as any,
                 { name: "Announcements", url: "/messages/announcements" },
             ].filter(v=>v)}
         />
