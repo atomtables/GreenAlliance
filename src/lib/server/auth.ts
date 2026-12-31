@@ -90,16 +90,25 @@ export async function invalidateSession(sessionId: string) {
 	await db.delete(table.session).where(eq(table.session.id, sessionId));
 }
 
+function isHttpsRequest(event: any): boolean {
+	return (
+		event?.url?.protocol === 'https:' ||
+		event?.request?.headers?.get?.('x-forwarded-proto') === 'https'
+	);
+}
+
 export function setSessionTokenCookie(event: any, token: string, expiresAt: Date) {
 	event.cookies.set(sessionCookieName, token, {
 		expires: expiresAt,
-		path: '/'
+		path: '/',
+		secure: isHttpsRequest(event)
 	});
 }
 
 export function deleteSessionTokenCookie(event: any) {
 	event.cookies.delete(sessionCookieName, {
-		path: '/'
+		path: '/',
+		secure: isHttpsRequest(event)
 	});
 }
 

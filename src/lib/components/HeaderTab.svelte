@@ -61,7 +61,7 @@
     @reference "tailwindcss";
 
     .tab {
-        @apply py-4 px-5 font-bold text-gray-800 dark:text-gray-300 hover:text-inherit hover:bg-neutral-500/40 active:bg-neutral-400/40 cursor-pointer transition-all;
+        @apply py-4 px-5 font-bold text-gray-300 hover:text-inherit hover:bg-neutral-500/40 active:bg-neutral-400/40 cursor-pointer transition-all;
     }
 
     .current-tab {
@@ -71,10 +71,10 @@
 
 {#if isDropdown}
     <div
-            class="font-bold text-gray-800 dark:text-gray-300 hover:text-inherit hover:bg-neutral-500/40 active:bg-neutral-400/40 {dropdownActive && '!bg-neutral-400/40 !text-inherit'} cursor-pointer transition-all {((url?.includes(href) || url?.includes(activeUrl)) && hlpr(activeUrl)) && 'current-tab'} {!custom && (showOnAuth ? 'auth' : 'noauth')} {className}">
+            class="font-bold text-gray-300 hover:text-inherit hover:bg-neutral-500/40 active:bg-neutral-400/40 {dropdownActive && '!bg-neutral-400/40 !text-inherit'} cursor-pointer transition-all {((url?.includes(href) || url?.includes(activeUrl)) && hlpr(activeUrl)) && 'current-tab'} {!custom && (showOnAuth ? 'auth' : 'noauth')} {className}">
         <button class="block py-4 px-5 uppercase" onclick={e => (got = true, dropdownActive = !dropdownActive)}>{name}</button>
         {#if dropdownActive}
-            <span class="absolute flex flex-col bg-gray-200 dark:bg-gray-800 text-left z-49" transition:slide={{axis: 'y'}}>
+            <span class="absolute flex flex-col bg-gray-800 text-left z-49" transition:slide={{axis: 'y'}}>
                 {#each elements as {name, url: u}}
                     <HeaderTabHelper {u} {name} condition={((url?.includes(u)) && hlpr(u))}
                                      onLoad={() => null}/>

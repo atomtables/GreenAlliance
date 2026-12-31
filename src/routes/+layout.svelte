@@ -8,7 +8,7 @@
     import { Permission, Role } from "$lib/types/types";
 
     let { data, children } = $props();
-    let { user, session } = data || {};
+    let { user, session } = $derived(data);
 
     let url = $derived(page.url.pathname);
     let isScrolled = $state(false);
@@ -64,7 +64,7 @@
         : ''} header-container"
 >
     <div
-        class="flex items-center justify-center relative p-5 bg-green-400 dark:bg-green-700"
+        class="flex items-center justify-center relative p-5 bg-green-700"
     >
         <div class="text-center w-full font-bold text-xl">
             THE GREEN ALLIANCE
@@ -77,7 +77,7 @@
             {/if}
         </div>
     </div>
-    <div class="bg-green-300 dark:bg-green-800 nav-wrap">
+    <div class="bg-green-800 nav-wrap">
         <div
             class="flex flex-row flex-nowrap overflow-x-auto nav-strip justify-center"
         >
@@ -114,6 +114,8 @@
             isDropdown
             elements={[
                 { name: "Messages", url: "/messages/chat" },
+                (data.user?.permissions.includes(Permission.message_moderate) && data.user?.role >= Role.mentor && { name: "Message Log", url: "/messages/admin" }) as any,
+                { name: "Announcements", url: "/messages/announcements" },
                 data.user?.permissions.includes(Permission.message_moderate) && data.user?.role >= Role.mentor && { name: "Message Log", url: "/messages/admin" },
                 data.user?.permissions.includes(Permission.ANNOUNCEMENTS) && { name: "Announcements", url: "/messages/announcements" },
                 data.user?.permissions.includes(Permission.ANNOUNCEMENTS) && data.user?.permissions.includes(Permission.ANNOUNCEMENTS_MODERATE) && { name: "Announcement Log", url: "/messages/announcements/admin" },

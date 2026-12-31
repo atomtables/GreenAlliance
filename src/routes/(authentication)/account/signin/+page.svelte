@@ -7,18 +7,18 @@
 </script>
 
 <div class="pt-24">
-    <form method="POST" class="mx-auto w-max dark:bg-green-900 bg-green-200">
-    <div class="p-5 text-4xl font-bold dark:bg-green-800 bg-green-300">
+    <form method="POST" class="mx-auto w-max bg-green-900">
+    <div class="p-5 text-4xl font-bold bg-green-800">
         Sign in
     </div>
     <div class="p-5">
         <Input name="Username" type="text" id="username"/>
         <Input name="Password" type="password" id="password"/>
-        <div class="text-sm dark:text-red-300 text-red-700 max-w-96">
+        <div class="text-sm text-red-300 max-w-96">
             {form?.error}
         </div>
     </div>
-    <div class="p-5 dark:bg-green-800 bg-green-300">
+    <div class="p-5 bg-green-800">
         <Button type="submit" disabled={loading} onclick={() => loading = true}>
             {#if loading}Loading...{/if}
             {#if !loading}Sign in{/if}

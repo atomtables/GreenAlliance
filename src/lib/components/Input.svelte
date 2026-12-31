@@ -60,13 +60,13 @@
     {#if type === "dropdown"}
         <select
                 bind:value={value} name={id} {id} {...attributes}
-                class="w-full px-3 pt-5 pb-2 bg-gray-100 dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded text-base focus:outline-none focus:ring-2 focus:ring-green-500 transition-all {className}"
+                class="w-full px-3 pt-5 pb-2 bg-gray-900 border border-gray-700 rounded text-base text-white focus:outline-none focus:ring-2 focus:ring-green-500 transition-all {className}"
                 onfocus={() => isFocused = true}
                 onblur={() => isFocused = false}
         >
-            <option></option>
+            <option class="bg-gray-900 text-white"></option>
             {#each elements as element, i}
-                <option value={i}>{element}</option>
+                <option class="bg-gray-900 text-white" value={i}>{element}</option>
             {/each}
         </select>
     {:else if type === "checkbox"}
@@ -103,7 +103,7 @@
     {:else}
         <input
                 bind:value={value} {type} name={id} {id} {...attributes}
-                class="w-full px-3 pt-5 pb-2 bg-gray-100 dark:bg-gray-900 border border-gray-300 dark:border-gray-700 rounded text-base focus:outline-none focus:ring-2 focus:ring-green-500 transition-all {className}"
+                class="w-full px-3 pt-5 pb-2 bg-gray-900 border border-gray-700 rounded text-base text-white focus:outline-none focus:ring-2 focus:ring-green-500 transition-all {className}"
                 onfocus={() => isFocused = true}
                 onblur={() => isFocused = false}
         />
